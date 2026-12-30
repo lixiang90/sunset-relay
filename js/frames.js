@@ -220,11 +220,7 @@ function doorway(g,t,open=false){
   g.globalAlpha=1;
 }
 function storyFrame(g,d,row,t){
-  if(row.pass){boardingPass(g,t);return true;}
-  if(d.kind==='opening'&&d.page===4){morningPost(g,t,1);return true;}
-  if(d.kind==='opening'&&d.page===10){evidenceFrame(g,0,t);return true;}
-  if(d.kind==='opening'&&d.page===17){roof(g,t,false);return true;}
-  if(d.kind==='wreck'&&d.page<=1){roof(g,t,true);return true;}
+  if(row.pass){boardingPass(g,t,row.scene==='member');return true;}
   if(d.kind==='post'&&row.cut){
     if(d.i===9){cityTrain(g,t,true);return true;}
     if(d.i===19||d.i===23){cityTrain(g,t,false);return true;}

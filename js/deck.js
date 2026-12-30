@@ -5,7 +5,7 @@ let caseId=1,shelf=-1,notepage=0;
 const shifts=['晨班','午班','夜班'];
 function supportLabel(s,id){
   const a=s.arc[id];
-  return backing[id][a.picks[1]]+(a.picks[0]!==wishes[id]?'、盾 +25':'');
+    return (backing[id][a.picks[1]]||'同伴协力')+(a.picks[0]!==wishes[id]?'、盾 +25':'');
 }
 function proof(id){
   const stamps=s.stamps.filter(Boolean).length;

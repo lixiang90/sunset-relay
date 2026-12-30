@@ -5,17 +5,22 @@ let storageOK=true;
 function read(k,d){try{return JSON.parse(localStorage.getItem(k))??d;}catch{storageOK=false;return d;}}
 function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{if(storageOK)toast('浏览器未允许存档，进度仅在本次运行保留');storageOK=false;}}
 function fresh(){
-  return {night:[null,null,null,null],echoes:{},arc:Array.from({length:8},()=>({step:0,picks:[null,null],last:-1,win:false,bonus:false})),swap:-1,cover:0,device:0,
+  return {edition:4,promise:null,mailTrial:null,night:[null,null,null,null],echoes:{},arc:Array.from({length:8},()=>({step:0,picks:[null,null],last:-1,win:false,bonus:false})),swap:-1,cover:0,device:0,
     clues:Array(7).fill(false),stats:{chain:0,beacons:0,escorts:0,graze:0},passed:0,intro:true,ready:false,lvl:1,xp:0,pt:2,money:320,parts:[0,0,0,0],skills:[0,0,0,0],guns:[1,1,0,0,0,0,0,0],
-    equipped:0,bond:Array(8).fill(0),route:[],stamps:Array(STAGES).fill(false),rescues:Array(STAGES+1).fill(0),talks:Array(8).fill(0),stars:[],losses:0,dlg:null,last:null,ending:null};
+    equipped:0,aux:0,bond:Array(8).fill(0),route:[],stamps:Array(STAGES).fill(false),rescues:Array(STAGES+1).fill(0),talks:Array(8).fill(0),stars:[],losses:0,dlg:null,last:null,ending:null};
 }
 function upgradeSave(data){
   if(!data)return data;
+  data.aux??=0;
   if(!data.night){
     data.night=[null,null,null,null];
     // Keep old saves on the equivalent line after expanding the prologue.
     if(data.dlg?.kind==='opening')data.dlg.page=[0,1,2,3,4,5,10,11,15,17,18,19,20,21,22,23,24,25,26,27,28][data.dlg.page]??0;
     if(data.dlg?.kind==='wreck')data.dlg.page=min(data.dlg.page,9);
+  }
+  if(data.edition!==4){
+    data.edition=4;data.promise??=null;data.mailTrial??=null;
+    migrateFirstDay(data);
   }
   if(data.arc)return data;
   const state={...fresh(),...data};
@@ -108,7 +113,7 @@ function closeOverlay(){
   const hot=screenEl.querySelector('button.hot');if(hot)mark(hot);else initFocus();
 }
 function title(){
-  practiceDevice=s.device;sim=false;record=null;autoRead=false;if(s.passed<STAGES)shelf=-1;
+  practiceDevice=s.device;practiceAux=s.aux;sim=false;record=null;autoRead=false;if(s.passed<STAGES)shelf=-1;
   const list=savegame?[
     ['continue','继续航行','play'],['new','新的旅程','star']
   ]:[['new','开始游戏','play']];
@@ -119,7 +124,7 @@ function title(){
       ${list.map(row=>btn(...row,'')).join('')}${icon('play','cursor')}
     </nav>
     <div class="keyhint"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>ENTER</kbd> 确认</div>
-    <div class="ver">SUNSET RELAY &nbsp; / &nbsp; 第零封信 &nbsp; V3.1</div>`);
+    <div class="ver">SUNSET RELAY &nbsp; / &nbsp; 第零封信 &nbsp; V4.0</div>`);
 }
 function settings(){
   const entry=(key,txt,body)=>`<div class="option"><span>${txt}</span>${btn('opt:'+key,body,'','opt')}</div>`;
@@ -141,7 +146,7 @@ function settings(){
 function help(){
   overlay('help',`<h2>${icon('book')} 飞行手册 ${square('settings','cross','关闭')}</h2>
   <div class="manual">
-  ${[['W A S D / 方向键','移动，按住 Shift 精细移动'],['鼠标 / 触屏','按住拖动战机，点击底栏使用技能'],['1 ~ 8 / Q','指定或轮换已解锁的武器'],['空格 / 右键','朝移动方向冲刺，短暂无敌'],['F / X','满能量过载，清弹并强化火力'],['J / Z','手动射击（默认自动射击）'],['Esc / P','暂停或继续战斗'],['Enter / 空格','确认选择、推进对话']].map(([k,d])=>`<div><b>${k}</b>${d}</div>`).join('')}
+  ${[['W A S D / 方向键','移动，按住 Shift 精细移动'],['鼠标 / 触屏','按住拖动战机，点击底栏使用技能'],['1 ~ 8 / Q','选择或轮换主武器'],['Z X C V','切换副武器，随主炮自动发射'],['空格 / 右键','朝移动方向冲刺，短暂无敌'],['F','满能量过载，清弹并强化火力'],['J','手动射击（默认自动射击）'],['Esc / P','暂停或继续战斗'],['Enter / 空格','确认选择、推进对话']].map(([k,d])=>`<div><b>${k}</b>${d}</div>`).join('')}
   </div><p class="sub">擦过敌弹可充能，拾取信封收集邮戳，绿色十字可维修。护航时靠近运输艇能修复它。对话中按 V 隐藏界面，H 回顾，S 跳至下个选择。</p>
   <div class="flex">${btn('settings','返回设置','back','btn gold')}</div>`);
 }
@@ -232,15 +237,15 @@ function showLine(){
   if(!d.replay){s.dlg=d;persist();}
   lineTime=time;visibleCount=-1;lineFull=false;readyAt=0;
   const row=currentLine,who=row.id,guest=crew[who],personal=d.kind==='thread',isSide=d.kind==='talk'||personal;
-  let prev=transcript.slice(0,d.page+1).reverse();
-  partner=prev.find(r=>r.id>0)?.id||transcript.find(r=>r.id>0)?.id||1;
+  const prev=transcript.slice(0,d.page+1).reverse();
+  partner=who>0?who:row.cast??(prev.find(r=>r.id>0)?.id||transcript.find(r=>r.id>0)?.id||1);
   leftFace=prev.find(r=>r.id===0)?.face||'';
   rightFace=prev.find(r=>r.id===partner)?.face||'';
   if(row.text==='咚。'||row.stamp||row.pass)sfx('knock');
   if(d.kind==='opening'&&d.page===0||d.i===FINAL&&row.text.startsWith('四十秒的底噪'))sfx('pair');
   const meetHere=d.kind==='meet',canChoose=!d.replay||meetHere;
-  let chapterName=meetHere?introductions[d.who].title:d.kind==='opening'?'迟到的信':d.kind==='reply'?endNames[d.end]:d.kind==='wreck'?'捞上来的人':personal?strands[d.who].titles[d.i]:isSide?tableTalk[d.who][d.i][0]:charts[d.i][1];
-  const tag=meetHere?introductions[d.who].place:d.kind==='opening'?(d.page<17?'霞湾邮局':'邮局天台'):d.kind==='wreck'?(d.page<6?'旧港防波堤':'白帆号'):d.kind==='reply'?'投递完成':personal?strands[d.who].room:isSide?'白帆号 · 舰内餐厅':places[d.i];
+  const chapterName=row.heading||(meetHere?introductions[d.who].title:d.kind==='reply'?endNames[d.end]:personal?strands[d.who].titles[d.i]:isSide?tableTalk[d.who][d.i][0]:charts[d.i][1]);
+  const tag=row.place||(meetHere?introductions[d.who].place:d.kind==='reply'?'投递完成':personal?strands[d.who].room:isSide?'白帆号 · 舰内餐厅':places[d.i]);
   let options='';
   if(row.options&&canChoose){
     const start=row.final?finalPage*4:0;
@@ -250,11 +255,11 @@ function showLine(){
   }
   toScene('story',`
     <div class="storyTop"><span class="kicker">${meetHere?'登舰之夜':d.kind==='reply'?'尾声':personal?'同伴手记':isSide?'餐后时光':(d.replay?'回放  ':'')+ (d.i===INTRO?'序章':'第 '+numberOf(d.i)+' 章')}　</span>${chapterName}<small>${icon('pin')}${tag}</small></div>
-    <div class="storytools">${btn('hide','隐藏','','minor',false,'V 隐藏界面，点击或按键恢复')}${btn('history','回顾','book','minor')}${btn('autoRead',autoRead?'自动中':'自动','play','minor '+(autoRead?'accent':''))}
+    <div class="storytools">${d.replay&&row.heading?btn('sections','分段','pin','minor'):''}${btn('hide','隐藏','','minor',false,'V 隐藏界面，点击或按键恢复')}${btn('history','回顾','book','minor')}${btn('autoRead',autoRead?'自动中':'自动','play','minor '+(autoRead?'accent':''))}
       ${btn('skip',d.replay?'结束':'跳过','skip','minor')}${square('menu','menu','菜单')}</div>
     ${options}
     <div class="speech panel" data-next="1" style="--tone:${guest?.tone||'#ffcf78'}">
-      <div class="nameplate">${speaker(row)}<small>${guest?.role||row.role||(who===-2?'SIGNAL':'白帆号')}</small></div>
+      <div class="nameplate">${speaker(row)}<small>${row.role||guest?.role||(who===-2?'SIGNAL':'白帆号')}</small></div>
       <p id="words" aria-live="polite"></p>
       <span class="speech-count">${d.kind==='post'&&isBreak(d.i)?'归航记录　'+pad(d.page+1):meetHere&&d.answer==null?'初次见面　'+pad(d.page+1):pad(d.page+1)+' / '+pad(transcript.length+Number(d.kind==='pre'&&forks[d.i]!=null&&s.route[d.i]==null||personal&&d.i%2===0&&s.arc[d.who].picks[d.i/2]==null))}</span>
       ${options?'<span class="nextline">请选择回应</span>':btn('next',row.button||'继续','play','nextline minor')}
@@ -277,7 +282,7 @@ function updateLine(){
   if(n===str.length){
     lineFull=true;
     if(!readyAt)readyAt=time+1.5+str.length*.043;
-    if(autoRead&&time>readyAt&&(!currentLine.options||record.replay&&record.kind!=='meet'))nextLine();
+    if(autoRead&&!currentLine.sign&&time>readyAt&&(!currentLine.options||record.replay&&record.kind!=='meet'))nextLine();
   }
 }
 function nextLine(){
@@ -293,7 +298,8 @@ function choose(i){
     begin({kind:'reply',i:FINAL,page:0,end:i,lead:book.tails[i]});return;
   }
   if(d.kind==='meet'){
-    d.answer=i;
+    if(currentLine.promise)d.promise=i;
+    else d.answer=i;
   }else if(d.kind==='thread'){
     const a=s.arc[d.who],k=d.i/2;
     if(a.picks[k]==null){
@@ -314,7 +320,12 @@ function skip(){
 function finishScene(){
   const d=record;autoRead=false;
   if(d.kind==='meet'){
-    if(!d.replay)s.night[d.who]=d.answer;
+    if(!d.replay){
+      if(d.who===1&&d.promise!=null&&s.promise==null){
+        s.promise=d.promise;s.bond[1]++;toast('闻笙记住了你的回答　·　信赖 +1');
+      }
+      s.night[d.who]=d.answer;
+    }
     return board(d.tour);
   }
   if(d.kind==='wreck'){
@@ -359,6 +370,17 @@ function historyView(){
     <div class="loglist">${lines.map(v=>`<div><b style="color:${crew[v.id]?.tone||'#c2b8de'}">${speaker(v)}</b><p>${v.text}</p></div>`).join('')}</div>
     <div class="flex">${btn('close','返回对话','back','btn gold')}</div>`);
   const el=$('.loglist');el.scrollTop=el.scrollHeight;
+}
+function viewSections(){
+  if(!record?.replay||!currentLine.heading)return;
+  const stops=[];
+  for(const [pos,r] of transcript.entries()){
+    if(r.heading&&r.heading!==stops.at(-1)?.heading)stops.push({heading:r.heading,pos});
+  }
+  const active=stops.findLastIndex(v=>v.pos<=record.page);
+  overlay('sections',`<h2>分段回看 ${square('close','cross','返回')}</h2>
+    <div class="pausebuttons">${stops.map((v,j)=>btn('jumpRead:'+v.pos,pad(j+1)+'　'+v.heading,'play','btn '+(j===active?'on':''))).join('')}</div>
+    <p class="sub">只在回忆中翻页，不改变航行进度。</p>`,true,active);
 }
 function drawRoom(g,t,id,warm=false){
   weather(g,id,t,false,t*1.3);
@@ -417,17 +439,14 @@ function storyArt(g,t){
       for(let n=0;n<98;n++)box(g,'#ffb46f',320+cos(tau*n/98)*92*r,137+sin(tau*n/98)*92*r,2,1);
     }g.globalAlpha=1;twinkle(g,320,137,5);return;
   }
-  if(d.kind==='meet')meetingArt(g,d.who,t);
+  if(currentLine.scene)firstDayArt(g,currentLine,t,t-lineTime);
+  else if(d.kind==='meet')meetingArt(g,d.who,t);
   else if(d.kind==='reply')weather(g,[0,3,6,6,5,4,1,2,0,3,1,6,6][d.end],t,false,t*1.5);
-  else if(side||d.kind==='wreck'&&d.page>=5||[5,7,10,12,13,15,18,20,21,25].includes(i)&&!currentLine.cut)drawRoom(g,t,skiesAt(i),side);
-  else if(i===INTRO&&d.kind==='opening'){
-    if(d.page<17)drawRoom(g,t,0,true);
-    else{weather(g,0,t,true);rainVeil(g,t);}
-  }
+else if(side||[5,7,10,12,13,15,18,20,21,25].includes(i)&&!currentLine.cut)drawRoom(g,t,skiesAt(i),side);
   else routeWeather(g,i,t,t*4);
-  if(!currentLine.cut){
+  if(!currentLine.cut&&!fullTableau(currentLine.scene)){
     actor(g,0,157,t,1,id===0,leftFace,1.06,279);
-    if((d.kind!=='opening'||d.page>=18)&&!(d.kind==='post'&&d.i===FINAL&&id===-2))actor(g,partner,482,t,-1,id===partner,rightFace,1.06,279);
+    if(partner&&!(d.kind==='post'&&d.i===FINAL&&id===-2))actor(g,partner,482,t,-1,id===partner,rightFace,1.06,279);
   }
   if(!hiddenUI){
     box(g,grad(g,0,181,0,264,'#0d0f2600','#0d0f2699'),-160,181,960,140);
@@ -525,7 +544,7 @@ function hub(sel=min(s.passed,FINAL)){
     <aside class="dock panel"><div class="kicker">白帆号　/　舰内</div>
     ${[['pilot','飞行员','person',s.pt?`可分配 ${s.pt} 点`:'查看能力'],['hangar','整备机库','wrench','雨燕 07'],['lab','武器研发','gun',guns[s.equipped][0]],['cafe','舰内餐厅','cup',dates?`${dates} 位可赴约`:unread?`${unread} 段新谈话`:'同伴信赖']].map(([cmd,label,ic,t])=>btn(cmd,`<span>${label}<small>${t}</small></span>`,ic,'docklink')).join('')}
     </aside>
-    <div class="station-info panel"><div><div class="kicker">${repeat?'自由重飞':'主线任务'}　/　${pad(sel+1)}　 ${charts[sel][0]}</div>
+    <div class="station-info panel"><div><div class="kicker">${repeat?'自由重飞':!s.passed?'临时试飞':'主线任务'}　/　${pad(sel+1)}　 ${charts[sel][0]}</div>
       <h2>${charts[sel][1]}</h2><div class="sub">${charts[sel][3]}${repeat&&s.stars[sel]?'　·　最佳 '+s.stars[sel]:''}</div></div>
       ${s.stamps[sel]?btn('mail:'+sel,'拆阅信件','mail'):''}
       ${done&&sel===FINAL?btn('reviewEnd','重选结局','book'):''}
@@ -617,19 +636,30 @@ function training(n=0){
       <div class="flex">${btn('difficulty','难度 · '+difficulties[prefs.difficulty])}${btn('simLaunch','开始模拟','play','btn gold')}</div></div>`,14);
   mark(screenEl.querySelector('[data-cmd="simLaunch"]'));
 }
+function prepAux(n){
+  if(sim)practiceAux=n;
+  else if(s.aux!==n){s.aux=n;persist();}
+  $$('.auxpick').forEach((el,i)=>el.setAttribute('aria-pressed',String(n===i)));
+  $('#aux-tip').textContent=auxTypes[n].info;
+  sfx('move');
+}
 function brief(n,trainingMode=false){
   chapter=n;sim=trainingMode;
-  const ready=s.losses>=2&&!sim,id=max(0,n-INTRO);
+  const ready=s.losses>=2&&!sim,id=max(0,n-INTRO),aux=sim?practiceAux:s.aux;
   toScene('brief',`
     ${strip(trainingMode?'模拟出击':id?'随行委托':'出击准备','ship',sim?'training':n===INTRO?'title':id?'case:'+id:'hub',`${btn('plan','敌情　/　'+devices[chosenDevice()][0],'book','btn')}<span class="accent">${sim?'全武器开启':'雨燕号　 /　 LV.'+pad(s.lvl)}</span>`)}
     <div class="brief-name"><div class="kicker">${n===INTRO?'序章':id?crew[id].name:acts[actOf(n)]}　/　${numberOf(n)}</div><h1>${charts[n][0]}</h1>
       <p>${charts[n][3]}</p>${id?`<p class="escort-hint">${supportLabel(s,id)}　·　加分条件　${bonusNames[id]}</p>`:''}</div>
     <div class="intel panel"><div class="kicker">拦截目标</div><h2>${charts[n][2]}</h2>
-      <p>${charts[n][4]}</p><div class="sub">${n===INTRO?'试验炮已接通，八种武器均可用。':ready?'援护已开启 · 护盾 +35':orders[orderAt(n)][1]+(id?'':'　·　收信得邮戳')}</div>
+      <p>${charts[n][4]}</p><div class="sub">${n===INTRO?'试验炮已就绪　·　全武器开放':ready?'援护已开启 · 护盾 +35':orders[orderAt(n)][1]+(id?'':'　·　收信得邮戳')}</div>
     </div>
     <div class="launch panel">
-      <div class="lesson">${[['WASD','移动'],['空格','冲刺'],['1~8 / Q','切换武器'],['F','满能量过载']].map(([k,v])=>`<span><kbd>${k}</kbd> ${v}</span>`).join('')}</div>
-      <div class="launchrow"><span class="sub">${prefs.auto?'自动开火':'按住 J 开火'}　·　按住鼠标或触屏拖动战机</span>
+      <div class="mounts"><div>副武器<small>随主炮开火</small></div>
+        ${auxTypes.map((z,i)=>`<button data-cmd="prepAux:${i}" class="auxpick" style="--tint:${z.color}" aria-pressed="${i===aux}"><kbd>${z.key}</kbd><span>${z.name}<small>${z.hint}</small></span></button>`).join('')}
+      </div>
+      <p id="aux-tip" aria-live="polite">${auxTypes[aux].info}</p>
+      <div class="lesson">${[['方向键 / WASD','移动'],['1~8 / Q','主武器'],['ZXCV','副武器'],['空格','冲刺'],['F','过载']].map(([k,v])=>`<span><kbd>${k}</kbd> ${v}</span>`).join('')}</div>
+      <div class="launchrow"><span class="sub">${prefs.auto?'自动开火':'按住 J 开火'}　·　鼠标或触屏拖动战机　·　Shift 慢移</span>
         ${btn('difficulty',difficulties[prefs.difficulty]+'难度')}${btn('launch','立即出击','ship','btn gold')}</div>
     </div>`,1);
   mark(screenEl.querySelector('[data-cmd="launch"]'));
@@ -637,14 +667,17 @@ function brief(n,trainingMode=false){
 function paintBrief(g,t){
   routeWeather(g,chapter,t,t*4);
   const m=scene==='sim';
-  if(!m)flypast(g,t,-109,93+sin(t)*2,.54);
-  const [x,y]=m?[465,132]:[337,148];
+  if(!m)flypast(g,t,-61,106+sin(t)*2,.371);
+  const [x,y]=m?[465,132]:[335,137];
   glow(g,'#7eaaff',x,y,109,.25);
   const stage=bossAt(chapter);
-  if(stage>=0)paintBoss(g,{stage,x,y:y+sin(t*2)*3,age:t},t);
+  if(stage>=0){
+    g.save();g.translate(x,y);g.scale(m?1:.9,m?1:.9);
+    paintBoss(g,{stage,x:0,y:sin(t*2)*3,age:t},t);g.restore();
+  }
   else for(let j=0;j<3;j++){
     const k=parseInt(waves[chapter][j][0],36);
-    g.drawImage(smallCraft(k),x-80+abs(j-1)*62,round(y-112+j*68+sin(t*2+j)*6),104,96);
+    g.drawImage(smallCraft(k),x-73+abs(j-1)*56,round(y-95+j*53+sin(t*2+j)*4),92,85);
   }
 }
 
@@ -657,7 +690,7 @@ function pilotForSim(n){
 function launch(){
   clearTimeout(toastTimer);$('#toast').classList.remove('on');
   keys.clear();sfx('go');
-  const b=sortie=new Sortie(chapter,sim?{...pilotForSim(chapter),device:practiceDevice}:s,sim),cfg=b.cfg;
+  const b=sortie=new Sortie(chapter,sim?{...pilotForSim(chapter),device:practiceDevice,aux:practiceAux}:s,sim),cfg=b.cfg;
   toScene('fight',`
     <div class="tophud">
      <span class="mission">${numberOf(chapter)}　${charts[chapter][0]}</span>
@@ -669,11 +702,12 @@ function launch(){
     <div class="hud">
       <div class="health">${[['机体','hp',cfg.hp],['护盾','shield',cfg.shield]].map(([title,id,num])=>`<div>${title}<div class="bar"><i id="${id}"></i></div><span id="${id}value"></span></div>`).join('')}</div>
       <div class="guns">${guns.map(([name,desc,col],n)=>btn('gun:'+n,`<i style="--col:${col}">${n+1}</i>${cfg.levels[n]?name:icon('lock')}`,'','gun minor',!cfg.levels[n])).join('')}</div>
+      <div class="auxbank">${auxTypes.map((z,n)=>btn('aux:'+n,`<i style="--col:${z.color}">${z.key}</i>${z.name}<span style="background:${z.color}"></span>`,'','auxgun minor',false,z.key+' '+z.name+'　'+z.info)).join('')}</div>
       <button data-cmd="dash" class="skill minor" id="dash"><kbd>空格</kbd> 冲刺 <i></i></button>
       <button data-cmd="boost" class="skill minor" id="boost"><kbd>F</kbd> <span>过载</span><i></i></button>
     </div>`);
   b.dom=Object.fromEntries($$('#screen [id]').map(v=>[v.id,v]));
-  b.gunButtons=$$('.gun');b.noted='';
+  b.gunButtons=$$('.gun');b.auxButtons=$$('.auxgun');b.noted='';
   updateHud(true);
 }
 function updateHud(force=false){
@@ -693,6 +727,11 @@ function updateHud(force=false){
   txt(d['flight-progress'],b.intro&&boss?'紧急通信　/　装甲无法穿透':trans?cue:task+'　/　'+(boss?'BOSS　'+charts[chapter][2]+'　'+Math.ceil(max(0,boss.hp/boss.max)*100)+'%':'航程　'+floor(min(100,t/b.bossAt*100))+'%　'+Math.ceil(max(0,b.bossAt-t))+'s'));
   d.flightbar.classList.toggle('enemy',!!boss);width(d.flightbar,boss?boss.hp/boss.max:t/b.bossAt);
   b.gunButtons.forEach((el,i)=>el.classList.toggle('selected',i===b.weapon));
+  b.auxButtons.forEach((el,i)=>{
+    if(force||b.lastAux!==b.aux)el.setAttribute('aria-pressed',String(i===b.aux));
+    if(i===b.aux)width(el.lastElementChild,1-b.auxWait/b.auxSpan);
+  });
+  b.lastAux=b.aux;
   width(d.dash.lastElementChild,1-p.cool/b.cfg.dash);d.dash.classList.toggle('can',p.cool===0);
   width(d.boost.lastElementChild,p.boost?p.boost/b.cfg.duration:p.energy/100);
   txt(d.boost.children[1],p.boost?'超频 '+p.boost.toFixed(1):'过载 '+floor(p.energy)+'%');d.boost.classList.toggle('can',p.energy>=100||!!p.boost);
@@ -724,6 +763,7 @@ function finishFlight(){
       a.win=true;
       if(score.bonus&&!a.bonus){a.bonus=true;s.bond[b.side]++;score.extra=true;score.money+=350;}
     }else s.rescues[chapter]=max(s.rescues[chapter],b.saved);
+    if(first&&chapter===0)s.mailTrial=b.mail;
     if(first){s.echoes[chapter]=s.arc.map(a=>({step:a.step,win:a.win}));s.passed++;s.ready=false;}
     if(!b.side&&b.mail&&!s.stamps[chapter]){s.stamps[chapter]=true;score.stamp=true;}
     s.losses=0;s.money+=score.money;s.xp+=score.xp;
@@ -770,6 +810,7 @@ function pause(){
   if(!sortie||sortie.done)return;
   sortie.paused=true;sortie.drag=null;keys.clear();
   overlay('pause',`<h2>${icon('pause')} 暂停飞行</h2><p class="sub">${charts[chapter][0]}　/　${difficulties[sortie.dif]}难度</p>
+    <p class="aux-pause" style="--tint:${auxTypes[sortie.aux].color}"><b>副武器　${auxTypes[sortie.aux].key}　${auxTypes[sortie.aux].name}</b>${auxTypes[sortie.aux].info}</p>
     <div class="pausebuttons">${btn('close','继续飞行','play','btn gold')}${btn('settings','系统设置','gear')}${btn('restart','重新出击','ship')}${btn('leave',sim?'离开模拟':chapter===INTRO?'返回标题':'撤回母舰','back')}</div>`,true);
 }
 function menu(){
@@ -851,7 +892,7 @@ function exitEnding(toMap){
 }
 function act(action){
   const [cmd,par,value]=action.split(':'),i=Number(par),v=Number(value),focus=navList().indexOf(navButton);
-  if(!['next','gun','dash','boost','sound','history'].includes(cmd))sfx(['cancel','close','return','title','back'].includes(cmd)?'back':'yes');
+  if(!['next','gun','aux','prepAux','dash','boost','sound','history'].includes(cmd))sfx(['cancel','close','return','title','back'].includes(cmd)?'back':'yes');
   switch(cmd){
     case 'tour':return board(true);
     case 'meet':return meet(i);
@@ -859,6 +900,12 @@ function act(action){
     case 'boardEnd':return [1,2,3].every(id=>s.night[id]!=null)?leaveBoard():ask('跳过登舰谈话，直接出发吗？之后仍可从航行档案的「登舰」中回看。','sail','跳过');
     case 'sail':return leaveBoard();
     case 'movie':return film(0,true);
+    case 'sections':return viewSections();
+    case 'jumpRead':
+      if(modal==='sections'&&record?.replay&&transcript[i]?.heading){
+        record.page=i;autoRead=false;showLine();
+      }
+      return;
     case 'cut':return finishFilm();
     case 'holdReel':return holdReel();
     case 'reelBack':return seekReel(reel.index-1);
@@ -952,6 +999,8 @@ function act(action){
     case 'simLaunch':return brief(selected,true);
     case 'launch':return launch();
     case 'gun':return sortie?.switchGun(i);
+    case 'prepAux':return prepAux(i);
+    case 'aux':if(sortie)armAux(sortie,i);return;
     case 'dash':return sortie?.dash();
     case 'boost':return sortie?.boost();
     case 'pause':return pause();
@@ -965,7 +1014,7 @@ function keyboard(e){
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.code;
   if(k==='Tab')return;
-  if(/^(Arrow|Key|Digit|Enter|Escape|Space|Shift)/.test(k))e.preventDefault();
+  if(/^(Arrow|Key|Digit|Enter|Escape|Space|Shift)/.test(k)||scene==='fight'&&/^Numpad[1-8]$/.test(k))e.preventDefault();
   if(e.repeat)return;
   audioBus.unlock();
   if(scene==='story'&&!modal&&(hiddenUI||k==='KeyV'))return toggleUI();
@@ -978,13 +1027,15 @@ function keyboard(e){
     return;
   }
   if(k==='Escape'||(k==='KeyP'&&scene==='fight')){back();return;}
+  if(scene==='brief'&&!modal&&auxKeys.includes(k))return prepAux(auxKeys.indexOf(k));
   if(scene==='fight'&&!modal){
     keys.add(k);if(sortie.done)return;
     if(['KeyW','KeyS','KeyA','KeyD','ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(k))sortie.drag=null;
     if(k==='Space'||k==='KeyK')sortie.dash();
-    if(k==='KeyF'||k==='KeyX')sortie.boost();
-    if(k==='KeyQ'||k==='KeyC')sortie.switchGun();
-    if(/^Digit[1-8]$/.test(k))sortie.switchGun(Number(k.slice(-1))-1);
+    if(k==='KeyF')sortie.boost();
+    if(k==='KeyQ')sortie.switchGun();
+    if(auxKeys.includes(k))armAux(sortie,auxKeys.indexOf(k));
+    if(/^(Digit|Numpad)[1-8]$/.test(k))sortie.switchGun(Number(k.slice(-1))-1);
     return;
   }
   if(modal==='history'&&['ArrowUp','ArrowDown'].includes(k)){

@@ -2,9 +2,47 @@
 const fs=require('node:fs'),vm=require('node:vm');
 const get=n=>fs.readFileSync(__dirname+'/../js/'+n+'.js','utf8');
 const game=get('game');
-const engine=get('pixel').split('const sky=')[0]+'\n'+['routes','story','threads','armada','raiders','battle'].map(get).join('\n')+'\n'+game.slice(game.indexOf('function fresh'),game.indexOf('const legacy'))+'\n'+game.slice(game.indexOf('function pilotForSim'),game.indexOf('function launch'));
+const engine=get('pixel').split('const sky=')[0]+'\n'+['routes','firstday','story','threads','armada','raiders','auxiliary','battle'].map(get).join('\n')+'\n'+game.slice(game.indexOf('function fresh'),game.indexOf('const legacy'))+'\n'+game.slice(game.indexOf('function pilotForSim'),game.indexOf('function launch'));
 vm.runInNewContext(engine+`
 const prefs={difficulty:1,auto:true};function sfx(){}
+function verifyMount(){
+  const require=(ok,msg)=>{if(!ok)throw Error(msg)};
+  function fixture(slot){
+    const pilot=fresh();pilot.aux=slot;
+    const b=new Sortie(0,pilot,true);
+    b.spawn(16,0,1,172,180);b.spawn(16,0,1,172,228);
+    for(const e of b.enemies)e.armor=true;
+    return b;
+  }
+  for(let i=0;i<4;i++){
+    const b=fixture(i),p=b.p;
+    for(let j=0;j<5;j++)b.bullet(p.x+39+4*j,p.y+3,Math.PI);
+    launchAux(b);
+    const rounds=b.shots.slice(),reload=b.auxWait;
+    for(let v=0;v<4;v++)armAux(b,v);
+    require(b.auxWait===reload&&b.weapon===0,'Switch reset reload or main gun');
+    require(rounds.length===[2,1,1,4][i]&&rounds.every(q=>q.aux===i),'Wrong auxiliary salvo');
+    if(i===0)require(rounds[0].target!==rounds[1].target,'Both darts locked the same target');
+    if(i===3)require(b.bullets.length===2,'Interception limit');
+    for(let tick=0;tick<144;tick++)
+      for(const q of rounds)if(!q.dead){q.age+=1/120;stepAux(b,q,1/120);}
+    require(b.enemies.some(e=>e.hp<e.max),'No damage from auxiliary '+i);
+    if(i===1)require(b.enemies.every(e=>e.breached===2),'Lance failed to penetrate both shields');
+    if(i===2)require(b.bullets.some(v=>v.frost>0)&&b.enemies.every(e=>e.hp<e.max),'Frost field missed');
+    const cover=fixture(i);
+    for(const e of cover.enemies)e.intermission=1;
+    launchAux(cover);
+    require(!cover.shots.length,'Invulnerable target lock');
+    prefs.auto=false;
+    const manual=fixture(i);
+    manual.t=1;keys.add(auxKeys[i]);manual.move(1/120);
+    require(!manual.shots.length,'Selection triggered manual fire');
+    keys.add('KeyJ');manual.move(1/120);keys.clear();prefs.auto=true;
+    require(manual.shots.some(q=>q.aux===i)&&manual.shots.some(q=>q.k===0),'J must fire both weapons');
+  }
+  console.log('Four auxiliary effects, shared reload, immunity and manual fire OK');
+}
+verifyMount();
 function play(i,pilot,policy,diff){
   prefs.difficulty=diff;
   const b=new Sortie(i,pilot,true);
@@ -25,7 +63,7 @@ function play(i,pilot,policy,diff){
 for(let [title,policy,diff,gun] of [['pursue',1,1,0],['pursue swarm',1,1,3],['pursue on ace',2,2,2],['pursue on easy',1,0,1],...[4,5,6,7].map(i=>['extra '+i,2,1,i])]){
  console.log(title,'- stage outcome seconds kills hits hull mail graze xp credits');
  for(let i=0;i<30;i++){
-   let p=pilotForSim(i);p.equipped=gun;if(!i&&gun===0)p=fresh();console.log(play(i,p,policy,diff));
+   let p=pilotForSim(i);p.equipped=gun;p.aux=(i+gun)%4;if(!i&&gun===0)p=fresh();console.log(play(i,p,policy,diff));
  }
 }
 for(let alt of [0,1]){

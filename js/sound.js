@@ -64,6 +64,10 @@ const audioBus=(()=>{
       case 'type':tone('sine',475,358,.036,.045);break;
       case 'cash':tone('triangle',980,1500,.1,.2);tone('sine',1770,1770,.32,.14,.065);break;
       case 'fire':tone('triangle',620,115,.1,.115);tone('noise',3200,900,.066,.073);break;
+      case 'auxFly':tone('triangle',390,1080,.17,.057);tone('noise',470,2300,.13,.046);break;
+      case 'auxPike':tone('sawtooth',310,44,.22,.055);tone('noise',3100,400,.14,.11);break;
+      case 'auxIce':tone('sine',1470,425,.32,.082);tone('sine',2010,201,.3,.058,.045);break;
+      case 'auxGuard':tone('triangle',540,1730,.18,.105);tone('sine',1770,410,.21,.057,.09);break;
       case 'ray':tone('sawtooth',1010,98,.23,.058);break;
       case 'pop':tone('noise',1800,90,.39,.44);tone('triangle',105,34,.32,.29);break;
       case 'big':tone('noise',4200,125,1.34,.72);tone('sine',118,23,1.32,.5);tone('noise',1100,70,1.5,.48,.19);break;

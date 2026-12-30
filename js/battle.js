@@ -279,6 +279,8 @@ class Sortie {
     this.factor*=1+this.rank*[.019,.038,.047][this.dif];
     if(this.dif===2){this.factor*=1.12;this.cfg.regen*=.82;}this.boss=null;this.warn=false;
     this.p={x:90,y:172,vx:0,vy:0,hp:this.cfg.hp,shield:this.cfg.shield,energy:this.cfg.start,delay:0,cool:0,ifr:2,boost:0,dash:0,cd:0,podcd:0};
+    this.aux=s.aux??0;this.auxWait=0;this.auxSpan=1;this.pulses=[];
+    this.guide=index===0&&!sim;this.promise=s.promise;this.lamp=null;
     this.weapon=this.intro?6:s.equipped;this.shots=[];this.enemies=[];this.bullets=[];this.effects=[];this.beams=[];this.items=[];this.labels=[];
     this.kills=this.spawned=this.points=this.graze=this.combo=this.maxCombo=this.comboTime=this.shake=this.flash=0;
     this.mail=this.hits=this.credit=0;this.done='';this.delay=0;this.acc=0;this.drag=null;this.rad=null;this.paused=false;
@@ -292,6 +294,12 @@ class Sortie {
       if(text===charts[this.index][6])text=charts[this.index][4];
     }
     this.rad={who,text,left:d};
+  }
+  guideLight(n,y){
+    this.lamp={n,y,at:this.t};
+    const line=['第一盏。邮袋在上面，我照给你看。','第二盏。下面还有一封，量力而行！',
+      ['第三盏。后座先给我留着！','第三盏。你要的那几页纸，写好了。','第三盏！按说好的，快撤！'][this.promise]||'第三盏。邮筒到手，回船！'][n];
+    this.say(1,line,3);
   }
   label(x,y,str,col,life=.56){this.labels.push({x,y,str,col,life,ttl:life});}
   particle(x,y,vx,vy,time,col,d=2){this.effects.push({x,y,vx,vy,time,max:time,col,d});}
@@ -350,8 +358,10 @@ class Sortie {
     if(p.dash>0)this.particle(p.x,p.y,-35,0,.21,'#baf9ff',12);
     if(!p.delay)p.shield=min(cfg.shield,p.shield+dt*cfg.regen);
     this.charge(dt*(this.boss?3.6:1.35));
-    if((prefs.auto||pressed('KeyJ','KeyZ')||this.drag)&&this.t>.32){
+    this.auxWait=max(0,this.auxWait-dt);
+    if((prefs.auto||pressed('KeyJ')||this.drag)&&this.t>.32){
       if(!p.cd)this.fire();
+      if(!this.auxWait)launchAux(this);
       if(cfg.pods&&!p.podcd){
         p.podcd=1.15;
         for(let i=0;i<cfg.pods;i++)this.playerShot(p.x-6,p.y+(i%2?15:-15),.65*(i%2?1:-1),236,10*cfg.seek,3,true);
@@ -398,8 +408,14 @@ class Sortie {
       this.spawn(k,i,len,clamp(y,54,294),663+(w%3===0?abs(off)*39:i*31));
     }
     if(w===1)this.say(this.side||(this.intro?1:this.team[idx%this.team.length]),charts[idx][5]);
+    if(this.intro&&w===2)this.say(0,'左翼灯，短、短、长。替他们叫船！',2.7);
+    if(this.intro&&w===3)this.say(1,this.saved?'吊索吃上劲了。白帆号在掉头！':'海面上有灯回应！他们看见我们了！',3.4);
     const count=waves[idx].length;
-    if(w===2||w===count-2)this.items.push({k:'mail',x:657,y:w===2?98:238,v:68,phase:0});
+    if(w===2||w===count-2){
+      const y=w===2?98:238;
+      this.items.push({k:'mail',x:657,y,v:68,phase:0});
+      if(this.guide)this.guideLight(w===2?0:1,y);
+    }
     if(w===floor(count/2))this.items.push({k:'heal',x:655,y:155,v:69,phase:1});
     if(this.mode==='storm'&&w%3===2)this.gate(w);
     if(this.mode==='rescue'&&(w%2===0||idx===22&&this.flags[21]===1&&w===5))
@@ -541,6 +557,7 @@ class Sortie {
     const at=win?(this.boss||{x:637,y:173}):this.p;
     this.boom(at.x,at.y,'#ffc35e',55);sfx('big');
     this.enemies=[];this.bullets=[];this.beams=[];this.shots=[];this.rad=null;
+    if(this.guide&&win)this.guideLight(2,this.p.y);
     this.points+=win?5000+this.graze*80+this.mail*1250+round(this.p.hp*10):0;
     this.grade=!win?'C':this.hits<=2&&this.kills>=this.total*.7?'S':this.hits<=6?'A':this.hits<=12?'B':'C';
     this.xp=95+6*this.kills+this.graze*2+this.mail*35+this.rank*12+this.saved*22+this.signals*12;
@@ -555,6 +572,7 @@ class Sortie {
     for(let q of this.effects){q.x+=q.vx*dt;q.y+=q.vy*dt;q.time-=dt;q.vx*=.983;q.vy*=.983;}
     for(let q of this.labels){q.y-=dt*22;q.life-=dt;}
     this.effects=this.effects.filter(q=>q.time>0);
+    if(this.pulses.length)this.pulses=this.pulses.filter(v=>(v.t+=dt)<.37);
     this.labels=this.labels.filter(q=>q.life>0);
     if(this.done){
       this.delay-=dt;
@@ -586,6 +604,7 @@ class Sortie {
     }
     if(this.t>this.bossAt+2.1&&!this.boss)this.summon();
     for(let e of this.enemies){
+      if(e.breached)e.breached=max(0,e.breached-dt);
       this.foeAI(e,dt);
       if(e.x< -34&&!e.boss){e.dead=true;continue;}
       if(near(p,e,e.r+6))this.wound(e.boss?20:13);
@@ -593,6 +612,7 @@ class Sortie {
     for(let b of this.shots){
       if(this.done)break;
       b.age+=dt;
+      if(b.aux!=null){stepAux(this,b,dt);continue;}
       if(b.k===3&&!this.enemies.some(e=>e.k===19&&near(b,e,153))){
         let target=null,dist=1e8;
         for(let e of this.enemies)if(!e.dead&&e.x<675){
@@ -609,7 +629,7 @@ class Sortie {
         if(e.dead||e.x>656||b.hit?.has(e)||!near(e,b,e.r+(b.k===2||b.k>=4?7:3)))continue;
         if(b.hit)b.hit.add(e);else b.dead=true;
         if(e.intermission===1){this.particle(b.x,b.y,-35,45,.15,'#8cf8ff',3);if(b.dead)break;continue;}
-        const dealt=b.d*(e.boss&&b.k===3?.86:e.boss&&b.k===4?.8:1)*(e.armor?(e.k===16&&(this.device===1||b.k===2||b.k===4)?1:this.device===1?.8:.19):1);
+        const dealt=b.d*(e.boss&&b.k===3?.86:e.boss&&b.k===4?.8:1)*(e.armor&&!e.breached?(e.k===16&&(this.device===1||b.k===2||b.k===4)?1:this.device===1?.8:.19):1);
         if(b.k===5||b.k===6){
           let origin=e,hit=new Set([e]);
           if(b.k===5)this.boom(e.x,e.y,'#ff975d',19);
@@ -643,7 +663,9 @@ class Sortie {
       if(b.kind===3&&b.age<2)b.a+=dt*1.64;
       if(b.kind===4&&b.age<1.24)continue;
       if(b.kind===5&&b.age>.78&&b.age<1.91)continue;
-      b.x+=dt*b.v*cos(b.a);b.y+=dt*b.v*sin(b.a);
+      if(b.frost)b.frost=max(0,b.frost-dt);
+      const speed=b.v*(b.frost?.36:1);
+      b.x+=dt*speed*cos(b.a);b.y+=dt*speed*sin(b.a);
       if(near(p,b,b.r+4)){
         this.wound(b.d);b.dead=true;
       }else if(boat&&near(boat,b,17)){
@@ -707,6 +729,14 @@ class Sortie {
       let x=640-((i*37+this.dist*(1+i%5))%682);
       box(g,'#c6e0ff44',x,(i*13)%345,3+i%6);
     }
+    if(this.lamp&&t-this.lamp.at<3){
+      const {n,y,at}=this.lamp,fade=min(1,(3-t+at)*2,(t-at)*4);
+      g.globalAlpha=fade;
+      box(g,'#24203a',0,y-9,10,19);box(g,'#ff5960',0,y-7,8,15);
+      glow(g,'#ff5948',6,y,26,.85);twinkle(g,7,y,5,'#fff5c2');
+      for(let j=0;j<=n;j++)box(g,'#ffeba3',15+5*j,y-2,3,5);
+      g.globalAlpha=1;
+    }
     for(let b of this.beams){
       let w=floor(b.w/2),x=b.x;
       if(b.age<b.pre){
@@ -750,12 +780,14 @@ class Sortie {
       }
       if(e.flash>0)g.filter='brightness(250%)';
       g.drawImage(smallCraft(e.k),-26,-24);g.restore();
-      if(e.armor)line(g,"#89eeff",e.x-16,e.y-13,e.x-16,e.y+13,2);
+      if(e.armor&&!e.breached)line(g,"#89eeff",e.x-16,e.y-13,e.x-16,e.y+13,2);
       if(e.hp<e.max&&!e.dead){
         box(g,'#0d102e',e.x-11,e.y-e.r-7,22,3);box(g,'#ff8294',e.x-10,e.y-e.r-6,20*e.hp/e.max,1);
       }
     }
+    paintAuxFields(g,this);
     for(let b of this.shots){
+      if(b.aux!=null){paintAuxRound(g,b,t);continue;}
       let c=p.boost>0?'#ffb331':guns[b.k][2],d=b.k===2?59:b.k===1?8:13;
       g.save();g.translate(round(b.x),round(b.y));if(b.a)g.rotate(b.a);
       box(g,'#130e3999',-d,-2,d+4,5);
@@ -787,6 +819,10 @@ class Sortie {
       }
       glow(g,c,-19,0,17,.48);
       g.rotate(p.vy*.00055);g.drawImage(smallCraft(-1),-26,-24);
+      if(this.intro&&this.t>7.3){
+        const blink=(this.t-7.3)%2.6;
+        if(blink<.19||blink>.38&&blink<.57||blink>.8&&blink<1.59)twinkle(g,-9,-10,4,'#ffffbe');
+      }
       if(this.cfg.pods>0)for(let i of [-1,1]){
         let y=i*(16+sin(t*5)*2);
         box(g,'#161532',-13,y-2,11,5);box(g,'#bbc4db',-12,y-1,9,3);box(g,c,-14,y,6);
@@ -810,6 +846,7 @@ class Sortie {
       if(b.kind===4&&b.age<1.24){for(let j=0;j<24;j++)box(g,'#ff935d',b.x+cos(j*pi/12)*16*b.age,b.y+sin(j*pi/12)*16*b.age,3,3);continue;}
       if(b.kind===5&&b.age>.78&&b.age<1.91){c='#9235d3';box(g,'#ffd6fa',b.x-1,b.y-7,2,15);}
       if(b.kind===1)line(g,c,b.x,b.y,b.x-11*cos(b.a),b.y-11*sin(b.a),2);
+      if(b.frost)oval(g,'#54ddff',b.x,b.y,b.r+2.5);
       oval(g,'#590c37',b.x,b.y,b.r+1);oval(g,c,b.x,b.y,b.r);oval(g,'#fff59c',b.x,b.y,b.r-1.4);box(g,'#fff',b.x-1,b.y-1,2,2);
     }
     if(this.flash>0&&prefs.shake){g.globalAlpha=this.flash;box(g,this.flash>.12?'#ffffff':'#ff474e',0,0,640,360);g.globalAlpha=1;}

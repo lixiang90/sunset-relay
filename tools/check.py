@@ -60,6 +60,12 @@ with sync_playwright() as pw:
             p.screenshot(path=str(root/'screens'/(name+'.png')))
     def action(cmd):
         ev('(cmd)=>act(cmd)',cmd)
+    def tableau(name,needle=""):
+        assert ev("""([place,needle])=>{
+          const page=transcript.findIndex(r=>r.scene===place&&r.text.includes(needle));
+          if(page<0)return false;
+          record.page=page;showLine();lineFull=true;draw(0);return true;
+        }""",[name,needle]),name
     snap('title')
     p.keyboard.press('ArrowDown')
     p.keyboard.press('Enter')
@@ -71,15 +77,37 @@ with sync_playwright() as pw:
     select('device:3')
     select('close')
     assert ev('s.device===0&&practiceDevice===3')
+    select('prepAux:2')
+    assert ev('practiceAux===2&&s.aux===0')
+    p.keyboard.press('v')
+    assert ev('practiceAux===3&&s.aux===0')
+    snap('loadout')
     select('launch')
     state('fight')
-    p.keyboard.down('ArrowUp')
-    p.wait_for_timeout(280)
-    p.keyboard.up('ArrowUp')
-    assert ev('sortie.p.y<170')
+    assert ev('sortie.aux===3')
+    for key,axis,sign in [('ArrowUp','y',-1),('ArrowDown','y',1),('ArrowRight','x',1),('ArrowLeft','x',-1),
+                          ('s','y',1),('w','y',-1),('d','x',1),('a','x',-1)]:
+        ev('()=>{Object.assign(sortie.p,{x:135,y:172,vx:0,vy:0})}')
+        start=ev('sortie.p.'+axis)
+        p.keyboard.down(key)
+        p.wait_for_function(f'(v)=>(sortie.p.{axis}-v)*({sign})>3',arg=start,timeout=3000)
+        p.keyboard.up(key)
     for j in range(8):
         p.keyboard.press(str(j+1))
         assert ev('sortie.weapon')==j
+    p.keyboard.press('Numpad2')
+    assert ev('sortie.weapon')==1
+    p.keyboard.press('Numpad8')
+    assert ev('sortie.weapon')==7
+    ev('sortie.p.energy=100')
+    for i,k in enumerate('zxcv'):
+        p.keyboard.press(k)
+        assert ev('[sortie.weapon,sortie.aux,sortie.p.boost]')==[7,i,0]
+    p.keyboard.press('q')
+    p.keyboard.press('f')
+    assert ev('sortie.weapon===0&&sortie.aux===3&&sortie.p.boost>0')
+    select('aux:1')
+    assert ev('sortie.aux===1&&sortie.weapon===0&&s.aux===0')
     p.keyboard.press('Space')
     p.keyboard.press('Escape')
     assert ev('modal')=='pause'
@@ -103,17 +131,24 @@ with sync_playwright() as pw:
     select('cut')
     state('story')
     assert ev('record.kind')=='opening'
-    assert ev("transcript[5].text.includes('我叫陆遥')&&speaker(transcript[6])==='邮局柜员'&&speaker(transcript[11])==='陆晴'&&speaker(transcript[26])==='港口警备队'")
+    assert ev("transcript.length>110&&transcript.some(v=>v.text.includes('我叫陆遥'))&&['邮局柜员','陆晴','港口警备队','黄伞姑娘'].every(n=>transcript.some(v=>speaker(v)===n))")
     p.keyboard.press('v')
     assert ev('hiddenUI')
     p.mouse.click(300,200)
     assert not ev('hiddenUI')
-    ev('()=>{record.page=24;showLine();lineFull=true;draw(0)}')
+    tableau('quay','小时候')
+    snap('quay')
+    tableau('roof','照片')
     snap('story')
-    ev('()=>{record.page=17;showLine();lineFull=true;draw(0)}')
+    tableau('umbrella')
     snap('umbrella')
     select('skip')
     state('brief')
+    p.keyboard.press('x')
+    assert ev('s.aux===1')
+    p.reload()
+    select('continue')
+    assert ev("scene==='brief'&&s.aux===1")
     select('launch')
     state('fight')
     start=ev(auto_pilot)
@@ -122,10 +157,12 @@ with sync_playwright() as pw:
     assert ev('record.kind')=='wreck'
     assert ev("transcript.some(r=>r.text.includes('我叫陆遥'))")
     assert ev("transcript.some(r=>r.text.includes('六月雪'))&&replies[5].includes('六月雪')")
-    ev('()=>{record.page=transcript.length-1;showLine();lineFull=true;draw(0)}')
+    tableau('watch','掉头')
+    snap('watch')
+    tableau('guest')
     assert ev('currentLine.pass')
     snap('pass')
-    select('next')
+    select('skip')
     state('board')
     assert p.locator('[data-cmd="meet:3"]').is_disabled()
     snap('boarding')
@@ -133,6 +170,13 @@ with sync_playwright() as pw:
         select('meet:'+str(who))
         state('story')
         select('skip')
+        if who==1:
+            assert ev('currentLine.promise&&currentLine.options.length===3')
+            select('choice:2')
+            p.reload()
+            select('continue')
+            assert ev("record.promise===2&&s.promise==null")
+            select('skip')
         assert ev("currentLine.options.length===2")
         select('choice:'+str(answer))
         if who==2:
@@ -141,10 +185,17 @@ with sync_playwright() as pw:
             assert ev("record.kind==='meet'&&record.answer===1&&currentLine.id===0")
         select('skip')
         state('board')
-    assert ev("s.night.join(',')===',0,1,1'&&s.intro&&!s.passed&&!s.bond.some(Boolean)")
+    assert ev("s.night.join(',')===',0,1,1'&&s.intro&&!s.passed&&s.promise===2&&s.bond[1]===1")
     select('boardEnd')
     state('hub')
     action('archive')
+    select('watch:opening:30')
+    select('sections')
+    assert ev("modal==='sections'")
+    stop=ev("transcript.findIndex(v=>v.scene==='umbrella')")
+    select('jumpRead:'+str(stop))
+    assert ev("record.replay&&record.page==="+str(stop)+"&&s.dlg===null")
+    select('skip')
     select('tour')
     select('rescueLog')
     select('skip')
@@ -153,7 +204,7 @@ with sync_playwright() as pw:
     ev('()=>{record.page=transcript.findIndex(r=>r.options);showLine()}')
     select('choice:1')
     select('skip')
-    assert ev("tour&&s.night[1]===0&&s.dlg===null")
+    assert ev("tour&&s.night[1]===0&&s.dlg===null&&s.promise===2&&s.bond[1]===1")
     select('archive')
     select('movie')
     ev('()=>{reel.at=filmLength-.01;draw(.04)}')
@@ -187,7 +238,72 @@ with sync_playwright() as pw:
         const lines=pick=>{const v=fresh();v.night[id]=pick;return JSON.stringify(chapterRows({kind:'post',i},v))};
         return new Set([null,0,1].map(lines)).size===3;
     })""")
-    print('Film, introductions, all first-night branches, controls and slots OK',start,flush=True)
+    print('Film, introductions, controls and slots OK',start,flush=True)
+    # Paint the entire new route, including the pages skipped by the campaign test.
+    result=ev("""()=>{
+      const before=JSON.stringify(s);
+      let count=0, chars=0;const failures=new Set();
+      const show=d=>{
+        begin(d,true);
+        for(let j=0;j<transcript.length;j++){
+          const r=transcript[j];record.page=j;showLine();lineFull=true;draw(0);
+          const text=$('#words'),a=text.getBoundingClientRect(),f=$('.speech-count').getBoundingClientRect();
+          const clip=a.bottom>f.top+2||text.scrollWidth>text.clientWidth+1
+            ||$('.storyTop').getBoundingClientRect().right>$('.storytools').getBoundingClientRect().left;
+          const bad=r.id<-3||r.id>7||!r.text||!speaker(r)||/^[@!~]/.test(r.text)||screenEl.innerText.includes('undefined');
+          if(clip||bad)failures.add([d.kind,j,r.text,clip,bad].join('/'));
+          count++;chars+=r.text.length;
+        }
+      };
+      for(const kind of ['opening','wreck'])show({kind,i:INTRO,page:0});
+      for(const who of [1,2,3])show({kind:'meet',i:INTRO,page:0,who,promise:2,answer:0});
+      for(const kind of ['pre','post'])show({kind,i:0,page:0});
+      for(const who of [1,2,3]){
+        const scripts=new Set();
+        for(const promise of (who===1?[0,1,2]:[null]))for(const answer of [0,1]){
+          const lines=meetingRows({who,promise,answer});
+          if(lines.filter(r=>r.options).length!==(who===1?2:1))throw Error('Missing question');
+          scripts.add(JSON.stringify(lines));
+        }
+        if(scripts.size!==(who===1?6:2))throw Error('Duplicate introduction');
+      }
+      for(const n of [0,1,2,3]){
+        const v=fresh();v.rescues[INTRO]=n;
+        const rescue=chapterRows({kind:'wreck',i:INTRO},v);
+        if(rescue.some(r=>r.text.includes('旧闹钟'))!==!!n)throw Error('Rescue branch');
+      }
+      for(const [i,kind] of [[0,'pre'],[0,'post'],[20,'pre'],[23,'post']]){
+        const lines=new Set();
+        for(const promise of [0,1,2]){
+          const v=fresh();v.promise=promise;
+          lines.add(JSON.stringify(chapterRows({kind,i},v)));
+        }
+        if(lines.size!==3)throw Error('Lost callback '+i);
+      }
+      const test=fresh();test.promise=2;
+      const b=new Sortie(0,test,false);
+      for(let i=0;i<waves[0].length;i++){
+        const mailCount=b.items.filter(v=>v.k==='mail').length;
+        b.group();
+        const mail=b.items.filter(v=>v.k==='mail');
+        if(mail.length!==mailCount){
+          if(b.lamp.n!==mailCount||b.lamp.y!==mail.at(-1).y)throw Error('Navigation lamp');
+          b.t+=.4;b.paint(ctx);
+        }
+      }
+      if(b.lamp.n!==1)throw Error('Missing second light');
+      b.end(true);
+      if(b.lamp.n!==2||!b.rad.text.includes('快撤'))throw Error('No recall signal');
+      const late=chapterRows({kind:'post',i:25},test);
+      if(!late.some(r=>r.text.includes('《我的姐姐》')))throw Error('Phone call');
+      for(const [i,kind,clue] of [[1,'post','白扣子'],[9,'post','五十克'],[21,'post','四十六克'],[25,'pre','五十一克']]){
+        if(!chapterRows({kind,i},test).some(r=>r.text.includes(clue)))throw Error('Missing key clue '+i);
+      }
+      if(before!==JSON.stringify(s))throw Error('Replay mutated save');
+      hub();return {count,chars,errors:[...failures]};
+    }""")
+    print('First-day rendering and branches',result,flush=True)
+    assert not result['errors'],result
     # use the most accessible difficulty for this progression test
     ev('()=>{prefs.difficulty=0;prefs.text=3;write(PREF,prefs)}')
     assert ev("schedule.every((v,i)=>v.length===tableTalk[i].length)&&mailbag.length===STAGES")
@@ -314,6 +430,19 @@ with sync_playwright() as pw:
             assert ev("[s.money,s.xp,s.lvl]")==snapshot
         action('collect')
         state('story')
+        if chapter==0:
+            assert ev("s.mailTrial!=null&&s.passed===1&&transcript.some(r=>r.scene==='depart')")
+            tableau('ledger','自己签')
+            snap('ledger')
+            select('next')
+            assert ev("currentLine.scene==='signed'")
+            p.reload()
+            select('continue')
+            assert ev("currentLine.scene==='signed'")
+            tableau('member')
+            snap('member')
+            tableau('cups','海鸥')
+            snap('cups')
         if chapter in [9,19,29]:
             assert ev("discovered()")==chapter//10+1
             ev("""()=>{
@@ -461,6 +590,7 @@ with sync_playwright() as pw:
           }
           brief(i,true);
           if($('.intel').getBoundingClientRect().bottom>$('.launch').getBoundingClientRect().top)fails.push('intel'+i);
+          if(screenEl.innerText.includes('undefined'))fails.push('undefined brief '+i);
         }
       }
       for(let i=0;i<13;i++){
@@ -512,7 +642,7 @@ with sync_playwright() as pw:
     # Use the old field set for both an in-progress automatic save and a completed slot.
     ev("""()=>{
       let old=JSON.parse(JSON.stringify(s));
-      for(let k of ['arc','clues','stats','device','echoes','swap','cover','night'])delete old[k];
+      for(let k of ['arc','clues','stats','device','echoes','swap','cover','night','edition','aux','promise','mailTrial'])delete old[k];
       const mid={...old,passed:10,dlg:{kind:'post',i:9,page:3}};
       write(SAVE,mid);write(SAVE+'.manual',[{date:'V2.0',state:old},null,null]);
     }""")
@@ -527,12 +657,26 @@ with sync_playwright() as pw:
     assert ev("endAccess(s).slice(0,8).every(Boolean)&&!endAccess(s)[12]&&s.passed===30&&s.bond[1]>0&&s.guns[0]===7")
     print('V2.0 migration, completed and mid-conversation, OK',flush=True)
     ev("""()=>{
-      const old=fresh();delete old.night;old.dlg={kind:'opening',i:INTRO,page:16};write(SAVE,old);
+      const old=fresh();delete old.night;delete old.edition;old.dlg={kind:'opening',i:INTRO,page:16};write(SAVE,old);
     }""")
     p.reload()
     select('continue')
-    assert ev("record.page===24&&currentLine.text.includes('照片')&&s.night.length===4")
+    assert ev("currentLine.scene==='roof'&&currentLine.text.includes('照片')&&s.night.length===4")
     print('V3.0 opening save migration OK',flush=True)
+    ev("""()=>{
+      const old=fresh();delete old.edition;delete old.aux;delete old.promise;
+      old.dlg={kind:'meet',who:1,i:INTRO,page:9,answer:1};
+      write(SAVE,old);
+    }""")
+    p.reload()
+    select('continue')
+    assert ev("record.answer===1&&currentLine.text.includes('屋顶')&&s.aux===0")
+    select('skip')
+    assert ev("scene==='board'&&s.night[1]===1&&s.promise==null")
+    select('boardEnd')
+    select('sail')
+    assert ev("!s.intro&&scene==='hub'&&s.passed===0")
+    print('V3.1 introduction save, optional boarding, OK',flush=True)
     p.close()
     mobile=browser.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True)
     use(mobile)
@@ -546,6 +690,11 @@ with sync_playwright() as pw:
     assert mobile.evaluate("s.lvl===8&&s.money===1007&&s.guns.length===8&&s.passed===0&&s.intro")
     mobile.locator('[data-cmd="launch"]').tap()
     assert mobile.evaluate("scene==='fight'&&sortie.intro")
+    for i in [2,3,0,1]:
+        mobile.locator(f'[data-cmd="aux:{i}"]').tap()
+        assert mobile.evaluate('sortie.aux')==i
+    mobile.locator('[data-cmd="gun:5"]').tap()
+    assert mobile.evaluate("sortie.weapon===5&&sortie.aux===1")
     print('Portrait touch, rotation and legacy import OK',flush=True)
     print('Errors',errors[:3],flush=True)
     assert not errors,errors

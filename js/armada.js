@@ -111,7 +111,7 @@ function guardian(g,e,t){
   g.drawImage(body,-90,-85);
   glow(g,c,-7,0,33,.46+sin(t*8)*.23);
   for(let j=0;j<8;j++)box(g,'#ffffeb',-8+cos(j*pi/4+t)*16,sin(j*pi/4+t)*16,2,2);
-  if(e.armor)for(let i=-20;i<=20;i++)box(g,'#8dfcff',-cos(i*.058)*47,sin(i*.058)*54,2,4);
+  if(e.armor&&!e.breached)for(let i=-20;i<=20;i++)box(g,'#8dfcff',-cos(i*.058)*47,sin(i*.058)*54,2,4);
   g.restore();
 }
 function interceptor(g,k,c){

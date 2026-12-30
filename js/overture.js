@@ -254,8 +254,8 @@ function homeWindow(g,t,night){
     g.restore();
   }
 }
-function kitchen(g,t,u){
-  homeWindow(g,t,true);
+function kitchen(g,t,u,morning=false){
+  homeWindow(g,t,!morning);
   const n='#100f24',w='#ffd597';
   // Vacant chair, its mail jacket and the fastening pin still on the collar.
   for(let x of [314,408])box(g,n,x,112,12,93);
@@ -267,7 +267,7 @@ function kitchen(g,t,u){
     const x=i?383:225,y=i?222:236;
     oval(g,n,x+6,y+4,57,12);oval(g,'#a87263',x,y,54,10);
     oval(g,w,x,y-3,54,9);oval(g,'#81525a',x,y-3,43,6);
-    if(i===1){
+    if(i===1||morning){
       for(let [dx,dy] of [[-12,-2],[12,-4],[2,0]])oval(g,'#fff3c8',x+dx,y+dy-5,21,6);
       oval(g,'#e1702c',x+1,y-11,11,6);oval(g,'#ffb434',x,y-13,10,5);box(g,'#fff4b8',x-4,y-16,5,2);
       for(let j=0;j<20;j++){
