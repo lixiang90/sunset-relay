@@ -1,0 +1,6 @@
+work/
+debug.log
+__pycache__/
+*.pyc
+/*.zip
+/落日航线*.html
