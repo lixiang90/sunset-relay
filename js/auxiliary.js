@@ -1,26 +1,44 @@
 'use strict';
 // One auxiliary mount. A volley owns its reload time, even after a switch.
 const auxTypes=[
-  {key:'Z',name:'双燕弹',color:'#84f4b8',period:1.08,hint:'双弹分头追击',info:'两发导弹分头追击，优先清理靠近战机的敌人。雾笛会干扰制导。'},
-  {key:'X',name:'凿岩矛',color:'#ffb15b',period:1.64,hint:'直线贯穿破甲',info:'沿机头贯穿一列敌人。装甲命中后失效两秒，趁机集中主炮火力。'},
-  {key:'C',name:'霜花雷',color:'#70ebff',period:1.85,hint:'范围爆破减速',info:'向前投雷，接敌或到达射程时爆炸。附近敌弹减速，适合密集编队。'},
-  {key:'V',name:'回光环',color:'#f6a2f9',period:1.52,hint:'截弹反击',info:'拦截身边至多三发敌弹，每拦一发追加一道反击光束。无法拦截激光。'}
+  {key:'Z',name:'双燕弹',at:0,cost:0,color:'#84f4b8',period:1.08,hint:'双弹分头追击',info:'两发导弹分头追击，优先清理靠近战机的敌人。雾笛会干扰制导。'},
+  {key:'X',name:'凿岩矛',at:2,cost:360,color:'#ffb15b',period:1.64,hint:'贯穿 · 破甲两秒',info:'沿机头贯穿一列敌人。装甲命中后失效两秒，趁机集中主炮火力。'},
+  {key:'C',name:'霜花雷',at:5,cost:600,color:'#70ebff',period:1.85,hint:'范围爆破减速',info:'向前投雷，接敌或到达射程时爆炸。附近敌弹减速，适合密集编队。'},
+  {key:'V',name:'回光环',at:8,cost:860,color:'#f6a2f9',period:1.52,hint:'截三弹并反击',info:'拦截身边至多三发敌弹，每拦一发追加一道反击光束。无法拦截激光。'}
 ];
 const auxKeys=auxTypes.map(z=>'Key'+z.key);
+const auxCost=(i,lv)=>lv?160+60*i+165*(lv-1):auxTypes[i].cost;
+const auxHint=(i,passed)=>passed<auxTypes[i].at?'通关 '+pad(auxTypes[i].at)+' 获图纸':'研发 '+auxTypes[i].cost+' CR';
+// The original save never sold auxiliary equipment. Honour the mounts already
+// reached on that voyage without charging the pilot for them a second time.
+function mountLevels(pilot){
+  return auxTypes.map((z,i)=>pilot.passed<z.at?0:
+    clamp(Math.floor(Number(pilot.mounts?.[i])||0),i?0:1,7));
+}
+function researchAux(pilot,i){
+  const spec=auxTypes[i],lv=pilot.mounts[i];
+  if(!spec||pilot.passed<spec.at||lv>=7)return false;
+  const amount=auxCost(i,lv);
+  if(pilot.money<amount)return false;
+  pilot.money-=amount;pilot.mounts[i]++;
+  return true;
+}
 let practiceAux=0;
 const auxReady=e=>!e.dead&&e.intermission!==1&&e.x>-12&&e.x<655;
 function armAux(b,n){
   if(b.done||b.paused||!auxTypes[n]||n===b.aux)return;
+  if(!b.mounts[n]){toast(auxTypes[n].name+'　·　'+auxHint(n,b.completed));return;}
   b.aux=n;sfx('move');
 }
 function launchAux(b){
   const p=b.p,k=b.aux,spec=auxTypes[k];
+  if(!b.mounts[k])return;
   const targets=b.enemies.filter(auxReady).sort((a,c)=>distance(a,p)-distance(c,p));
   const capt=k===3?b.bullets.filter(v=>!v.dead&&near(v,p,86)).sort((a,c)=>distance(a,p)-distance(c,p)).slice(0,3):[];
   if(!targets.length&&!capt.length)return;
   b.auxSpan=spec.period*(p.boost?.76:1);
   b.auxWait=b.auxSpan;
-  const strength=b.cfg.damage*(1+.106*(Math.max(...b.cfg.levels)-1))*(p.boost?1.3:1);
+  const strength=b.cfg.damage*(1+.12*(b.mounts[k]-1))*(p.boost?1.3:1);
   function shot(x,y,a,speed,d,target){
     b.shots.push({aux:k,x,y,a,v:speed,d:d*strength,target,age:0,hit:k===1?new Set():null});
   }

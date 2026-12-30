@@ -1,10 +1,14 @@
 'use strict';
 // Dawn and the last watch share the same pier and the same four cups.
 function fullTableau(key){
-  return ['breakfast','phone','quay','flight','letters','grid','umbrella','watch','water','haul','ledger','signed','cups','depart'].includes(key);
+  return ['breakfast','phone','quay','flight','letters','grid','umbrella','watch','water','haul','ledger','signed','cups','depart','issue','chart','sight','wings','lark'].includes(key);
 }
 function firstDayArt(g,row,t,age){
   switch(row.scene){
+    case 'issue':return issueDesk(g,t);
+    case 'chart':return truceChart(g,t);
+    case 'wings':return whiteLight(g,t);
+    case 'sight':case 'lark':return canopy(g,t,row.scene==='lark');
     case 'breakfast':return kitchen(g,t,0,true);
     case 'phone':return radioDesk(g,t,.5);
     case 'quay':return mooring(g,t);

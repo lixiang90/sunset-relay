@@ -77,6 +77,14 @@ with sync_playwright() as pw:
     select('device:3')
     select('close')
     assert ev('s.device===0&&practiceDevice===3')
+    assert ev("s.mounts.join()==='1,0,0,0'&&$$('.auxpick:disabled').length===3")
+    p.keyboard.press('c')
+    assert ev("practiceAux===0")
+    select('launch')
+    p.keyboard.press('x')
+    assert ev("sortie.aux===0&&$$('.auxgun:disabled').length===3")
+    # Isolated simulator setup, discarded at new game.
+    ev("()=>{s.passed=8;s.mounts.fill(1);brief(4,true)}")
     select('prepAux:2')
     assert ev('practiceAux===2&&s.aux===0')
     p.keyboard.press('v')
@@ -132,10 +140,14 @@ with sync_playwright() as pw:
     state('story')
     assert ev('record.kind')=='opening'
     assert ev("transcript.length>110&&transcript.some(v=>v.text.includes('我叫陆遥'))&&['邮局柜员','陆晴','港口警备队','黄伞姑娘'].every(n=>transcript.some(v=>speaker(v)===n))")
+    assert ev("['亮两盏白灯','沿海自治联盟','武装邮航执照','镜庭统辖区','我飞了三年','联盟海防军'].every(a=>transcript.some(r=>r.text.includes(a)||r.source===a))")
     p.keyboard.press('v')
     assert ev('hiddenUI')
     p.mouse.click(300,200)
     assert not ev('hiddenUI')
+    for shot in ['issue','sight','chart']:
+        tableau(shot)
+        snap(shot)
     tableau('quay','小时候')
     snap('quay')
     tableau('roof','照片')
@@ -145,12 +157,16 @@ with sync_playwright() as pw:
     select('skip')
     state('brief')
     p.keyboard.press('x')
-    assert ev('s.aux===1')
+    assert ev("s.aux===0&&$$('.auxpick:disabled').length===3")
+    snap('issue-loadout')
     p.reload()
     select('continue')
-    assert ev("scene==='brief'&&s.aux===1")
+    assert ev("scene==='brief'&&s.aux===0")
     select('launch')
     state('fight')
+    p.keyboard.press('6')
+    p.keyboard.press('v')
+    assert ev("sortie.aux===0&&sortie.weapon===0&&sortie.cfg.levels.filter(Boolean).length===2")
     start=ev(auto_pilot)
     assert start[0]=='lost',start
     state('story')
@@ -159,6 +175,8 @@ with sync_playwright() as pw:
     assert ev("transcript.some(r=>r.text.includes('六月雪'))&&replies[5].includes('六月雪')")
     tableau('watch','掉头')
     snap('watch')
+    tableau('wings','要是它坏了')
+    snap('wings')
     tableau('guest')
     assert ev('currentLine.pass')
     snap('pass')
@@ -299,6 +317,18 @@ with sync_playwright() as pw:
       for(const [i,kind,clue] of [[1,'post','白扣子'],[9,'post','五十克'],[21,'post','四十六克'],[25,'pre','五十一克']]){
         if(!chapterRows({kind,i},test).some(r=>r.text.includes(clue)))throw Error('Missing key clue '+i);
       }
+      for(let j=1;j<4;j++){
+        const spec=auxTypes[j];
+        if(!chapterRows({kind:'post',i:spec.at-1},test).some(row=>row.text.includes(spec.name)))throw Error('Blueprint scene '+spec.name);
+      }
+      for(const branch of ['rescue','relay',null]){
+        test.airman=branch;
+        const doc=chapterRows({kind:'post',i:7},test);
+        const testimony=chapterRows({kind:'post',i:18},test);
+        const final=chapterRows({kind:'pre',i:28},test);
+        if(!doc.some(r=>r.source==='林荻')||!testimony.some(r=>r.role==='出庭证言'))throw Error('Testimony');
+        if(final.some(r=>r.text.includes('渡船的大叔'))!==(branch==='relay'))throw Error('Recall');
+      }
       if(before!==JSON.stringify(s))throw Error('Replay mutated save');
       hub();return {count,chars,errors:[...failures]};
     }""")
@@ -376,14 +406,39 @@ with sync_playwright() as pw:
             assert before==ev("s.bond[4]")
         action('hub')
         # Buy upgrades with actual earnings. No injected credits or stats.
+        if chapter in [0,2,5,8]:
+            j=[0,2,5,8].index(chapter)
+            select('lab')
+            select('gunPage:2')
+            if j<3:
+                money=ev('s.money')
+                action('develop:'+str(j+1))
+                assert ev('s.money')==money and not ev(f's.mounts[{j+1}]')
+            assert ev("$$('.mountlock').length")==3-j
+            if j:
+                price=ev(f'auxTypes[{j}].cost')
+                money=ev('s.money')
+                assert money>=price,(chapter,price,money)
+                select('develop:'+str(j))
+                assert ev(f"s.aux==={j}&&s.mounts[{j}]===1&&s.money==={money-price}")
+                if j==1:
+                    p.reload()
+                    select('continue')
+                    assert ev("scene==='hub'&&s.aux===1&&s.mounts[1]===1")
+                    select('lab')
+                    select('gunPage:2')
+            if chapter==5: snap('aux-lab')
+            select('gunPage:0')
+            select('hub')
         ev("""()=>{
           act('pilot');
           for(let i of [0,1,3,2])while(s.pt&&s.skills[i]<10)act('spend:'+i+':1');
           act('hub');
           act('lab');
-          while(s.guns[0]<7&&s.money>=price(0,s.guns[0]))act('buy:0');
+          const reserve=s.passed<2?360:s.passed<5?600:s.passed<8?860:0;
+          while(s.guns[0]<7&&s.money>=price(0,s.guns[0])+reserve)act('buy:0');
           act('hub');act('hangar');
-          for(let i of [3,1,0,2])if(s.parts[i]<7&&s.money>=price(i,s.parts[i]))act('buy:'+i);
+          for(let i of [3,1,0,2])if(s.parts[i]<7&&s.money>=price(i,s.parts[i])+reserve)act('buy:'+i);
           act('hub');
         }""")
         if chapter==26:
@@ -397,6 +452,9 @@ with sync_playwright() as pw:
             select('hub')
         action('goRoute')
         state('story')
+        if chapter==7:
+            tableau('lark')
+            snap('lark')
         ev("draw(0)")
         action('skip')
         if ev('scene')=='story':
@@ -412,6 +470,13 @@ with sync_playwright() as pw:
             assert ev('s.device===3')
         action('launch')
         state('fight')
+        if chapter in [0,2,5,8]:
+            assert ev('sortie.aux')==[0,2,5,8].index(chapter)
+            assert ev("$$('.auxgun:disabled').length")==3-[0,2,5,8].index(chapter)
+        if chapter==7:
+            ev("""()=>{while(!sortie.lark?.ejected&&!sortie.done&&sortie.t<24)sortie.simulate(1/120);draw(0)}""")
+            assert ev("sortie.items.some(v=>v.k==='chute')")
+            snap('chute')
         if chapter==9:
             ev("""()=>{while(sortie.t<sortie.bossAt+5&&!sortie.done)sortie.simulate(1/120);draw(0)}""")
             snap('flight')
@@ -422,6 +487,10 @@ with sync_playwright() as pw:
         print('Stage',chapter+1,outcome,flush=True)
         assert outcome[0]=='win',outcome
         state('result')
+        if chapter in [1,4,7]:
+            assert ev("!!$('.blueprint')")
+            if chapter==1:snap('blueprint')
+        if chapter==7: assert ev("s.airman==='rescue'||s.airman==='relay'")
         if chapter==2:
             snapshot=ev("[s.money,s.xp,s.lvl]")
             p.reload()
@@ -575,6 +644,20 @@ with sync_playwright() as pw:
     report=ev("""()=>{
       let fails=[],count=0,actors=new Set(),maxLen=0,options=0;
       const before=JSON.stringify(s);
+      if(traffic.length!==routes.length)fails.push('incomplete area brief');
+      for(let i=0;i<routes.length;i++){
+        brief(i);planFlight();
+        const el=$('.window'),message=$('.contact').textContent;
+        if(el.scrollHeight>el.clientHeight+1||message!==traffic[i][1])fails.push(['brief',i,el.scrollHeight]);
+        closeOverlay();
+      }
+      for(let id=1;id<=7;id++){
+        for(let i=0;i<tableTalk[id].length;i++){
+          const rows=interlude(id,i);
+          if(!i&&rows.length<6)fails.push('cabin'+id);
+          if(rows.some(row=>!row.text||row.text.length>54||![0,id,-1].includes(row.id)))fails.push(['talk',id,i]);
+        }
+      }
       for(let pick of [0,1]){
         let v=fresh();v.route=Array(STAGES).fill(pick);v.rescues.fill(pick);
         for(let i=0;i<STAGES;i++){
@@ -677,6 +760,19 @@ with sync_playwright() as pw:
     select('sail')
     assert ev("!s.intro&&scene==='hub'&&s.passed===0")
     print('V3.1 introduction save, optional boarding, OK',flush=True)
+    assert ev("""()=>{
+      for(const n of [0,1,2,4,5,7,8,18,30]){
+        const old=fresh();delete old.mounts;old.passed=n;old.aux=3;old.edition=4;
+        const v=upgradeSave(old);
+        if(v.mounts.filter(Boolean).length!==[0,2,5,8].filter(x=>x<=n).length||v.aux!==(n>=8?3:0)||v.edition!==5)return false;
+      }
+      const old=fresh();old.edition=4;delete old.mounts;old.aux=3;old.dlg={kind:'opening',i:INTRO,page:123};write(SAVE,old);
+      return true;
+    }""")
+    p.reload()
+    select('continue')
+    assert ev("s.aux===0&&currentLine.heading==='白灯仍亮'")
+    print('V4.0 active flight inventory, new chapter anchors and migration OK',flush=True)
     p.close()
     mobile=browser.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True)
     use(mobile)
@@ -690,6 +786,8 @@ with sync_playwright() as pw:
     assert mobile.evaluate("s.lvl===8&&s.money===1007&&s.guns.length===8&&s.passed===0&&s.intro")
     mobile.locator('[data-cmd="launch"]').tap()
     assert mobile.evaluate("scene==='fight'&&sortie.intro")
+    assert mobile.evaluate("$$('.auxgun:disabled').length===3")
+    mobile.evaluate("()=>{s.intro=false;s.passed=8;s.mounts.fill(1);brief(4,true);launch()}")
     for i in [2,3,0,1]:
         mobile.locator(f'[data-cmd="aux:{i}"]').tap()
         assert mobile.evaluate('sortie.aux')==i

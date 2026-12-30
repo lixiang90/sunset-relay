@@ -105,7 +105,8 @@ function planFlight(){
   const lead=encounters.length?'本段特殊敌机':'本段基础敌机';
   const general=[['截击机','上下摆动，冲进我方航道。贴近后用扇形弹清理密集编队。'],['突进机','高速扑向机体。提前变向，用冲刺避开碰撞。']];
   let risks=encounters.length?encounters.map(k=>[k,...raiders[k-15]]):general.map((v,i)=>[i*3,...v]);
-  let html=`<h2>战术准备 ${square('close','cross','关闭')}</h2><p class="sub">${lead}　/　共 ${waves[chapter].length} 波　·　${orders[orderAt(chapter)][1]}</p>`;
+  const message=sim?'本次训练使用模拟靶机，副武器沿用存档中的研发进度。':traffic[chapter][1];
+  let html=`<h2>战术准备 ${square('close','cross','关闭')}</h2><p class="contact">${message}</p><p class="sub">${lead}　/　共 ${waves[chapter].length} 波　·　${orders[orderAt(chapter)][1]}</p>`;
   html+=`<div class="risk-grid">${risks.map(([k,name,hint])=>`<div><img alt="" src="${smallCraft(k).toDataURL()}"><span><b>${name}</b> ${hint}</span></div>`).join('')}</div>`;
   html+=`<div class="kicker">附加装置　/　选装一件，免费更换</div><div class="device-grid">${devices.map(([n,h],j)=>btn('device:'+j,`<span>${n}<em>${h}</em></span>`,chosenDevice()===j?'star':'','btn '+(chosenDevice()===j?'on':''))).join('')}</div>`;
   overlay('plan',html+`<div class="flex">${btn('close','整备完毕','back','btn gold')}</div>`);

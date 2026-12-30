@@ -272,16 +272,18 @@ class Sortie {
       this.carrier={x:49,y:193,hp,max:hp,ifr:0};
     }
     outfit(this,s);
-    if(this.intro)Object.assign(this.cfg,{levels:[3,2,2,2,2,2,2,2],pods:2,start:100});
+    if(this.intro)Object.assign(this.cfg,{levels:[1,1,0,0,0,0,0,0],pods:0,start:100});
     if(index===13&&s.route[13]===1)this.cfg.pods+=2;
     if(index===15&&s.route[15]===0)this.factor*=.64;
     if(index===FINAL){if(s.route[29]===0)this.cfg.start=100;else if(s.route[29]===1)this.cfg.shield+=40;}
     this.factor*=1+this.rank*[.019,.038,.047][this.dif];
     if(this.dif===2){this.factor*=1.12;this.cfg.regen*=.82;}this.boss=null;this.warn=false;
     this.p={x:90,y:172,vx:0,vy:0,hp:this.cfg.hp,shield:this.cfg.shield,energy:this.cfg.start,delay:0,cool:0,ifr:2,boost:0,dash:0,cd:0,podcd:0};
-    this.aux=s.aux??0;this.auxWait=0;this.auxSpan=1;this.pulses=[];
+    this.completed=s.passed;this.mounts=mountLevels(s);
+    this.aux=this.mounts[s.aux]?s.aux:0;this.auxWait=0;this.auxSpan=1;this.pulses=[];
     this.guide=index===0&&!sim;this.promise=s.promise;this.lamp=null;
-    this.weapon=this.intro?6:s.equipped;this.shots=[];this.enemies=[];this.bullets=[];this.effects=[];this.beams=[];this.items=[];this.labels=[];
+    this.airman=index===7?null:s.airman;this.lark=null;
+    this.weapon=this.intro?0:s.equipped;this.shots=[];this.enemies=[];this.bullets=[];this.effects=[];this.beams=[];this.items=[];this.labels=[];
     this.kills=this.spawned=this.points=this.graze=this.combo=this.maxCombo=this.comboTime=this.shake=this.flash=0;
     this.mail=this.hits=this.credit=0;this.done='';this.delay=0;this.acc=0;this.drag=null;this.rad=null;this.paused=false;
     this.total=waves[index].join('').length;
@@ -313,7 +315,7 @@ class Sortie {
   switchGun(num=-1){
     if(this.done||this.paused)return;
     if(num<0){num=(this.weapon+1)%guns.length;while(!this.cfg.levels[num])num=(num+1)%guns.length;}
-    if(!this.cfg.levels[num]){this.say(2,'这种武器需要先在研发室解锁。',2);return;}
+    if(!this.cfg.levels[num]){toast(this.intro?'邮航局只配发脉冲炮和扇形弹':'这种武器需要先在研发室解锁');return;}
     this.weapon=num;sfx('move');
   }
   charge(n){
@@ -407,7 +409,10 @@ class Sortie {
         y=w%3===0?cy+off*40:w%3===1?58+i*(218/max(1,len-1)):cy+sin(i*3.6)*80;
       this.spawn(k,i,len,clamp(y,54,294),663+(w%3===0?abs(off)*39:i*31));
     }
+    if(this.intro&&w===0)this.say(0,'岸炮没停……只打无人机，别碰炮艇！',2.8);
     if(w===1)this.say(this.side||(this.intro?1:this.team[idx%this.team.length]),charts[idx][5]);
+    if(!this.sim&&idx===7)interceptFlight(this,w);
+    if(!this.sim&&idx===28&&this.airman)escortAnswer(this,w);
     if(this.intro&&w===2)this.say(0,'左翼灯，短、短、长。替他们叫船！',2.7);
     if(this.intro&&w===3)this.say(1,this.saved?'吊索吃上劲了。白帆号在掉头！':'海面上有灯回应！他们看见我们了！',3.4);
     const count=waves[idx].length;
@@ -507,6 +512,7 @@ class Sortie {
   }
   foeAI(e,dt){
     e.age+=dt;e.flash=max(0,e.flash-dt);
+    if(e.gunpod)return guideGunpod(this,e,dt);
     if(e.boss)return this.bossAI(e,dt);
     if(e.mount)return batteryAI(this,e,dt);
     const t=e.age,k=e.k,p=this.p;
@@ -544,6 +550,7 @@ class Sortie {
   }
   kill(e){
     e.dead=true;
+    if(e.gunpod){ejection(this,e);return;}
     if(e.boss){this.end(true);return;}
     this.kills++;this.combo++;this.maxCombo=max(this.combo,this.maxCombo);this.comboTime=3.7;
     this.points+=bounty[e.k]*(10+min(20,this.combo));this.charge(3.15);this.credit+=5+floor(bounty[e.k]/12);
@@ -591,7 +598,10 @@ class Sortie {
     }
     if(this.stage<0&&this.t>=this.bossAt){this.end(true);return;}
     if(this.wave<waves[idx].length&&this.t>=this.nextWave)this.group();
-    if(!this.intro&&this.t>this.bossAt*.54&&!this.checkin){
+    if(this.lark&&this.airman==='relay'&&!this.lark.hailed&&!this.items.some(v=>v.k==='chute')){
+      this.lark.hailed=true;this.say(3,'渡船回电。人捞到了！你留在车队上空。',3.3);
+    }
+    if(!this.intro&&this.t>this.bossAt*.54&&!this.checkin&&!this.rad){
       this.checkin=true;
       const id=this.team[(this.index+1)%this.team.length];
       const text={storm:'红线出现了！去另一半空域。',signal:'穿过青环补充过载，不要勉强。',escort:'贴近运输艇就能给它修补护甲。',rescue:'白色救生舱，接住它！',hunt:'第二批邮袋在后面。收好就回来。',guard:'再撑半程。我在另一端接应你。'};
@@ -689,10 +699,15 @@ class Sortie {
     this.beams=this.beams.filter(b=>b.age<b.life);
     for(const i of this.items){
       i.phase+=dt*3;i.x-=i.v*dt;i.y+=sin(i.phase)*dt*12;
-      const range=i.k==='coin'?115:i.k==='pod'?this.cfg.magnet:i.k==='ring'?(this.cfg.sweep?168:36):i.k==='mail'&&this.cfg.hook?192:63;
+      const range=i.k==='coin'?115:i.k==='chute'?38:i.k==='pod'?this.cfg.magnet:i.k==='ring'?(this.cfg.sweep?168:36):i.k==='mail'&&this.cfg.hook?192:63;
       if(near(p,i,range+(this.device===3&&['mail','pod','ring'].includes(i.k)?65:0))){i.x+=dt*6*(p.x-i.x);i.y+=dt*6*(p.y-i.y);}
       if(!near(p,i,22))continue;
       i.dead=true;
+      if(i.k==='chute'){
+        this.airman='rescue';this.charge(15);p.ifr=max(p.ifr,1.4);
+        this.say(0,'我接到她了。先别哭，你抓着的那条是我的手。',3.4);
+        this.label(p.x+1,p.y-19,'03 / SAFE','#ffef89',1.1);
+      }
       if(i.k==='coin'){this.credit+=15;this.charge(4);this.label(p.x+11,p.y-9,'+15','#ffde76');}
       if(i.k==='pod'){this.saved++;if(this.cfg.medic)p.hp=min(p.hp+24,this.cfg.hp);this.charge(11);p.shield=min(p.shield+10,this.cfg.shield);this.label(p.x,p.y-18,'RESCUE +1','#89fcff',1);}
       if(i.k==='wick'){
@@ -749,9 +764,10 @@ class Sortie {
         box(g,'#ffcb66',0,b.y-w+2,x,b.w-4);box(g,'#ffffd9',0,b.y-w*.5,x,w);
       }
     }
-    drawCrossing(g,this);drawEscort(g,this);
+    drawCrossing(g,this);drawEscort(g,this);drawRescueWing(g,this);
     for(let enemy of this.enemies)if(enemy.k>=15&&!enemy.boss)raiderFX(g,enemy);
     for(let i of this.items){
+      if(i.k==='chute'){paintChute(g,i,t);continue;}
       if(i.k==='wick'){
         glow(g,'#ffe067',i.x,i.y,26,.59);
         oval(g,'#813644',i.x,i.y,11);oval(g,'#ffac38',i.x,i.y,9);twinkle(g,i.x,i.y,12);
@@ -772,6 +788,7 @@ class Sortie {
       }
     }
     for(let e of this.enemies){
+      if(e.gunpod){paintGunpod(g,e,t);continue;}
       if(e.boss){paintBoss(g,e,t);continue;}
       g.save();g.translate(round(e.x),round(e.y));
       if(e.k===5||e.k===11||e.k===17)g.rotate(e.rot);
@@ -819,6 +836,9 @@ class Sortie {
       }
       glow(g,c,-19,0,17,.48);
       g.rotate(p.vy*.00055);g.drawImage(smallCraft(-1),-26,-24);
+      if(!this.sim&&(this.intro||this.index===28||this.index===FINAL)){
+        for(let d of [-1,1])twinkle(g,-9,10*d,2,'#eeffff');
+      }
       if(this.intro&&this.t>7.3){
         const blink=(this.t-7.3)%2.6;
         if(blink<.19||blink>.38&&blink<.57||blink>.8&&blink<1.59)twinkle(g,-9,-10,4,'#ffffbe');

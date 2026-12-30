@@ -5,7 +5,7 @@ let storageOK=true;
 function read(k,d){try{return JSON.parse(localStorage.getItem(k))??d;}catch{storageOK=false;return d;}}
 function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{if(storageOK)toast('浏览器未允许存档，进度仅在本次运行保留');storageOK=false;}}
 function fresh(){
-  return {edition:4,promise:null,mailTrial:null,night:[null,null,null,null],echoes:{},arc:Array.from({length:8},()=>({step:0,picks:[null,null],last:-1,win:false,bonus:false})),swap:-1,cover:0,device:0,
+  return {edition:5,mounts:[1,0,0,0],airman:null,promise:null,mailTrial:null,night:[null,null,null,null],echoes:{},arc:Array.from({length:8},()=>({step:0,picks:[null,null],last:-1,win:false,bonus:false})),swap:-1,cover:0,device:0,
     clues:Array(7).fill(false),stats:{chain:0,beacons:0,escorts:0,graze:0},passed:0,intro:true,ready:false,lvl:1,xp:0,pt:2,money:320,parts:[0,0,0,0],skills:[0,0,0,0],guns:[1,1,0,0,0,0,0,0],
     equipped:0,aux:0,bond:Array(8).fill(0),route:[],stamps:Array(STAGES).fill(false),rescues:Array(STAGES+1).fill(0),talks:Array(8).fill(0),stars:[],losses:0,dlg:null,last:null,ending:null};
 }
@@ -18,10 +18,15 @@ function upgradeSave(data){
     if(data.dlg?.kind==='opening')data.dlg.page=[0,1,2,3,4,5,10,11,15,17,18,19,20,21,22,23,24,25,26,27,28][data.dlg.page]??0;
     if(data.dlg?.kind==='wreck')data.dlg.page=min(data.dlg.page,9);
   }
-  if(data.edition!==4){
-    data.edition=4;data.promise??=null;data.mailTrial??=null;
+  if((data.edition||0)<4){
+    data.promise??=null;data.mailTrial??=null;
     migrateFirstDay(data);
   }
+  if(data.edition===4)rejoinArmistice(data);
+  if(!data.mounts)data.mounts=auxTypes.map(z=>Number(data.edition===4&&data.passed>=z.at||!z.at));
+  data.edition=5;data.mounts=mountLevels(data);
+  if(!data.mounts[data.aux])data.aux=0;
+  data.airman??=null;
   if(data.arc)return data;
   const state={...fresh(),...data};
   if(state.dlg?.kind==='post')state.dlg.plain=true;
@@ -124,7 +129,7 @@ function title(){
       ${list.map(row=>btn(...row,'')).join('')}${icon('play','cursor')}
     </nav>
     <div class="keyhint"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>ENTER</kbd> 确认</div>
-    <div class="ver">SUNSET RELAY &nbsp; / &nbsp; 第零封信 &nbsp; V4.0</div>`);
+    <div class="ver">SUNSET RELAY &nbsp; / &nbsp; 第零封信 &nbsp; V5.0</div>`);
 }
 function settings(){
   const entry=(key,txt,body)=>`<div class="option"><span>${txt}</span>${btn('opt:'+key,body,'','opt')}</div>`;
@@ -237,6 +242,7 @@ function showLine(){
   if(!d.replay){s.dlg=d;persist();}
   lineTime=time;visibleCount=-1;lineFull=false;readyAt=0;
   const row=currentLine,who=row.id,guest=crew[who],personal=d.kind==='thread',isSide=d.kind==='talk'||personal;
+  const duty=who===5&&(d.kind==='pre'||d.kind==='post')&&d.i<10?'联盟海防第六队队长':guest?.role;
   const prev=transcript.slice(0,d.page+1).reverse();
   partner=who>0?who:row.cast??(prev.find(r=>r.id>0)?.id||transcript.find(r=>r.id>0)?.id||1);
   leftFace=prev.find(r=>r.id===0)?.face||'';
@@ -259,7 +265,7 @@ function showLine(){
       ${btn('skip',d.replay?'结束':'跳过','skip','minor')}${square('menu','menu','菜单')}</div>
     ${options}
     <div class="speech panel" data-next="1" style="--tone:${guest?.tone||'#ffcf78'}">
-      <div class="nameplate">${speaker(row)}<small>${row.role||guest?.role||(who===-2?'SIGNAL':'白帆号')}</small></div>
+      <div class="nameplate">${speaker(row)}<small>${row.role||duty||(who===-2?'SIGNAL':'白帆号')}</small></div>
       <p id="words" aria-live="polite"></p>
       <span class="speech-count">${d.kind==='post'&&isBreak(d.i)?'归航记录　'+pad(d.page+1):meetHere&&d.answer==null?'初次见面　'+pad(d.page+1):pad(d.page+1)+' / '+pad(transcript.length+Number(d.kind==='pre'&&forks[d.i]!=null&&s.route[d.i]==null||personal&&d.i%2===0&&s.arc[d.who].picks[d.i/2]==null))}</span>
       ${options?'<span class="nextline">请选择回应</span>':btn('next',row.button||'继续','play','nextline minor')}
@@ -583,7 +589,30 @@ function price(i,n,mode=scene){
   if(mode==='hangar')return [190,190,230,300][i]+n*175;
   return !n?guns[i][3]:[220,240,320,390,370,405,435,470][i]+(n-1)*255;
 }
-function garage(mode,cursor=0){
+function laboratoryTabs(){
+  return '<div class="labnav">'+['主武器 1–4','主武器 5–8','副武器'].map((title,i)=>
+    btn('gunPage:'+i,title,'','labtab'+(gunPage===i?' chosen':''))).join('')+'</div>';
+}
+function mountShop(cursor){
+  const rows=auxTypes.map((z,i)=>{
+    const lv=s.mounts[i],amount=auxCost(i,lv),full=lv>=7,locked=s.passed<z.at;
+    return `<div class="buildrow"><div><h3 style="color:${z.color}">${z.key}　${z.name} ${pips(lv,7)}</h3>
+      <small>${z.hint}　·　${z.period} 秒</small></div><div class="buy">${locked?
+        `<span class="mountlock">${icon('lock')}通关 ${pad(z.at)} 获图纸</span>`:
+        (lv?btn('mount:'+i,s.aux===i?'已装备':'装备','','btn',s.aux===i):'')+
+        btn('develop:'+i,full?'已满级':(lv?'':'解锁 ')+amount+' CR',full?'':'plus','btn',full||amount>s.money)
+      }</div></div>`;
+  }).join('');
+  const z=auxTypes[s.aux];
+  toScene('lab',`${strip('武器研发','gun')}
+    <section class="readout panel mountinfo"><div class="kicker">副武器　/　LV.${s.mounts[s.aux]}</div>
+    <h2 style="color:${z.color}">${z.key}　${z.name}</h2><p>${z.info}</p></section>
+    <section class="build panel"><h3>${laboratoryTabs()}<b>${s.money} CR</b></h3>
+    ${rows}<p class="sub">每级增加 12% 威力　·　按 ZXCV 切换已研发的副武器</p></section>
+    <div class="save-note">${icon('save')} ${storageOK?'改动自动保存':'进度仅本次有效'}</div>${btn('hub','返回航线','back','btn gold dock-back')}`,cursor);
+}
+function garage(mode,cursor=mode==='lab'?gunPage:0){
+  if(mode==='lab'&&gunPage===2)return mountShop(cursor);
   const pilot=mode==='pilot',lab=mode==='lab',stats=loadout(s),vals=pilot?s.skills:lab?s.guns:s.parts;
   const labels=pilot?abilities:lab?guns:parts;
   const from=lab?gunPage*4:0;
@@ -604,7 +633,7 @@ function garage(mode,cursor=0){
     <section class="readout panel"><div class="kicker">${pilot?'PILOT　 /　 LV.'+pad(s.lvl):'SWIFT　 /　 07'}</div>
       <h2>${pilot?'陆遥':lab?guns[s.equipped][0]:'雨燕号'}</h2><div class="specs">${st.map(([l,v])=>`<div>${l}<b>${v}</b></div>`).join('')}</div>
     </section>
-    <section class="build panel"><h3>${pilot?'能力分配':lab?btn('gunPage:'+(1-gunPage),gunPage?'‹　基础武器　1 — 4':'进阶武器　5 — 8　›','','page-tab'):'机体改装'}<b>${pilot?'剩余 '+s.pt+' 点':s.money+' CR'}</b></h3>
+    <section class="build panel"><h3>${pilot?'能力分配':lab?laboratoryTabs():'机体改装'}<b>${pilot?'剩余 '+s.pt+' 点':s.money+' CR'}</b></h3>
     ${rows}<p class="sub">${pilot?'经验 '+s.xp+' / '+needXP(s.lvl)+'　·　能力点可随时撤回再分配':lab?'每级增加 17% 威力　·　战斗中可切换全部已解锁武器':'改装即刻生效　·　信用点可通过重飞赚取'}</p></section>
     <div class="save-note">${icon('save')} ${storageOK?'改动自动保存':'进度仅本次有效'}</div>${btn('hub','返回航线','back','btn gold dock-back')}`,cursor);
 }
@@ -628,7 +657,7 @@ function paintShop(g,t){
 }
 function training(n=0){
   n=clamp(n,0,discovered()*PAGE-1);sim=true;selected=n;chapter=n;const page=actOf(n);
-  toScene('sim',`${strip('模拟战斗','ship','title',`<span class="cyan">独立模拟　/　全武器开放</span>`)}
+  toScene('sim',`${strip('模拟战斗','ship','title',`<span class="cyan">模拟　/　主武器全开　·　副武器沿用研发进度</span>`)}
     <div class="sim-pick panel"><div class="sim-tabs">${chartsOpen(page,'sim')}</div>
       ${charts.slice(page*10,page*10+10).map((row,j)=>{const i=page*10+j;return btn('sim:'+i,`<b>${pad(i+1)}</b> ${row[0]}`,'','sim-row '+(n===i?'active':''))}).join('')}</div>
     <div class="sim-target"><div class="kicker">拦截目标　/　${pad(n+1)}</div><h1>${charts[n][2]}</h1></div>
@@ -637,6 +666,7 @@ function training(n=0){
   mark(screenEl.querySelector('[data-cmd="simLaunch"]'));
 }
 function prepAux(n){
+  if(!s.mounts[n]){if(auxTypes[n])toast(auxTypes[n].name+'　·　'+auxHint(n,s.passed));return;}
   if(sim)practiceAux=n;
   else if(s.aux!==n){s.aux=n;persist();}
   $$('.auxpick').forEach((el,i)=>el.setAttribute('aria-pressed',String(n===i)));
@@ -645,19 +675,20 @@ function prepAux(n){
 }
 function brief(n,trainingMode=false){
   chapter=n;sim=trainingMode;
+  if(sim&&!s.mounts[practiceAux])practiceAux=s.aux;
   const ready=s.losses>=2&&!sim,id=max(0,n-INTRO),aux=sim?practiceAux:s.aux;
   toScene('brief',`
-    ${strip(trainingMode?'模拟出击':id?'随行委托':'出击准备','ship',sim?'training':n===INTRO?'title':id?'case:'+id:'hub',`${btn('plan','敌情　/　'+devices[chosenDevice()][0],'book','btn')}<span class="accent">${sim?'全武器开启':'雨燕号　 /　 LV.'+pad(s.lvl)}</span>`)}
+    ${strip(trainingMode?'模拟出击':id?'随行委托':'出击准备','ship',sim?'training':n===INTRO?'title':id?'case:'+id:'hub',`${btn('plan','敌情　/　'+devices[chosenDevice()][0],'book','btn')}<span class="accent">${sim?'主武器全开':'雨燕七号　 /　 LV.'+pad(s.lvl)}</span>`)}
     <div class="brief-name"><div class="kicker">${n===INTRO?'序章':id?crew[id].name:acts[actOf(n)]}　/　${numberOf(n)}</div><h1>${charts[n][0]}</h1>
-      <p>${charts[n][3]}</p>${id?`<p class="escort-hint">${supportLabel(s,id)}　·　加分条件　${bonusNames[id]}</p>`:''}</div>
-    <div class="intel panel"><div class="kicker">拦截目标</div><h2>${charts[n][2]}</h2>
-      <p>${charts[n][4]}</p><div class="sub">${n===INTRO?'试验炮已就绪　·　全武器开放':ready?'援护已开启 · 护盾 +35':orders[orderAt(n)][1]+(id?'':'　·　收信得邮戳')}</div>
+      <p>${sim&&n===7?'守住回流风场，掩护车队撤离':charts[n][3]}</p>${id?`<p class="escort-hint">${supportLabel(s,id)}　·　加分条件　${bonusNames[id]}</p>`:''}</div>
+    <div class="intel panel"><div class="kicker">${sim?'模拟靶机':traffic[n][0]}　/　拦截目标</div><h2>${charts[n][2]}</h2>
+      <p>${charts[n][4]}</p><div class="sub">${n===INTRO?'邮航局配发　·　双主炮与双燕弹':ready?'援护已开启 · 护盾 +35':orders[orderAt(n)][1]+(id?'':'　·　收信得邮戳')}</div>
     </div>
     <div class="launch panel">
       <div class="mounts"><div>副武器<small>随主炮开火</small></div>
-        ${auxTypes.map((z,i)=>`<button data-cmd="prepAux:${i}" class="auxpick" style="--tint:${z.color}" aria-pressed="${i===aux}"><kbd>${z.key}</kbd><span>${z.name}<small>${z.hint}</small></span></button>`).join('')}
+        ${auxTypes.map((z,i)=>`<button data-cmd="prepAux:${i}" class="auxpick" ${!s.mounts[i]?'disabled':''} style="--tint:${z.color}" aria-pressed="${i===aux}"><kbd>${z.key}</kbd><span>${z.name}<small>${s.mounts[i]?z.hint:auxHint(i,s.passed)}</small></span></button>`).join('')}
       </div>
-      <p id="aux-tip" aria-live="polite">${auxTypes[aux].info}</p>
+      <p id="aux-tip" aria-live="polite">${s.mounts[aux]?auxTypes[aux].info:auxTypes[0].info}</p>
       <div class="lesson">${[['方向键 / WASD','移动'],['1~8 / Q','主武器'],['ZXCV','副武器'],['空格','冲刺'],['F','过载']].map(([k,v])=>`<span><kbd>${k}</kbd> ${v}</span>`).join('')}</div>
       <div class="launchrow"><span class="sub">${prefs.auto?'自动开火':'按住 J 开火'}　·　鼠标或触屏拖动战机　·　Shift 慢移</span>
         ${btn('difficulty',difficulties[prefs.difficulty]+'难度')}${btn('launch','立即出击','ship','btn gold')}</div>
@@ -682,15 +713,16 @@ function paintBrief(g,t){
 }
 
 
-function pilotForSim(n){
+function pilotForSim(n,source){
   const v=fresh(),a=floor(n/4);
   v.passed=n;v.skills=[min(10,a+1),a,1+floor(a/2),a];v.parts=[a,a,1+floor(a/2),1+floor(a/2)];v.guns.fill(min(7,1+floor(n/4)));
+  if(source){v.mounts=source.mounts.slice();v.passed=source.passed;}
   return v;
 }
 function launch(){
   clearTimeout(toastTimer);$('#toast').classList.remove('on');
   keys.clear();sfx('go');
-  const b=sortie=new Sortie(chapter,sim?{...pilotForSim(chapter),device:practiceDevice,aux:practiceAux}:s,sim),cfg=b.cfg;
+  const b=sortie=new Sortie(chapter,sim?{...pilotForSim(chapter,s),device:practiceDevice,aux:practiceAux}:s,sim),cfg=b.cfg;
   toScene('fight',`
     <div class="tophud">
      <span class="mission">${numberOf(chapter)}　${charts[chapter][0]}</span>
@@ -702,7 +734,7 @@ function launch(){
     <div class="hud">
       <div class="health">${[['机体','hp',cfg.hp],['护盾','shield',cfg.shield]].map(([title,id,num])=>`<div>${title}<div class="bar"><i id="${id}"></i></div><span id="${id}value"></span></div>`).join('')}</div>
       <div class="guns">${guns.map(([name,desc,col],n)=>btn('gun:'+n,`<i style="--col:${col}">${n+1}</i>${cfg.levels[n]?name:icon('lock')}`,'','gun minor',!cfg.levels[n])).join('')}</div>
-      <div class="auxbank">${auxTypes.map((z,n)=>btn('aux:'+n,`<i style="--col:${z.color}">${z.key}</i>${z.name}<span style="background:${z.color}"></span>`,'','auxgun minor',false,z.key+' '+z.name+'　'+z.info)).join('')}</div>
+      <div class="auxbank">${auxTypes.map((z,n)=>btn('aux:'+n,`<i style="--col:${z.color}">${z.key}</i>${b.mounts[n]?z.name:icon('lock')}<span style="background:${z.color}"></span>`,'','auxgun minor',!b.mounts[n],z.key+' '+z.name+'　'+(b.mounts[n]?z.info:auxHint(n,s.passed)))).join('')}</div>
       <button data-cmd="dash" class="skill minor" id="dash"><kbd>空格</kbd> 冲刺 <i></i></button>
       <button data-cmd="boost" class="skill minor" id="boost"><kbd>F</kbd> <span>过载</span><i></i></button>
     </div>`);
@@ -764,6 +796,7 @@ function finishFlight(){
       if(score.bonus&&!a.bonus){a.bonus=true;s.bond[b.side]++;score.extra=true;score.money+=350;}
     }else s.rescues[chapter]=max(s.rescues[chapter],b.saved);
     if(first&&chapter===0)s.mailTrial=b.mail;
+    if(first&&chapter===7)s.airman=b.airman;
     if(first){s.echoes[chapter]=s.arc.map(a=>({step:a.step,win:a.win}));s.passed++;s.ready=false;}
     if(!b.side&&b.mail&&!s.stamps[chapter]){s.stamps[chapter]=true;score.stamp=true;}
     s.losses=0;s.money+=score.money;s.xp+=score.xp;
@@ -779,6 +812,7 @@ function finishFlight(){
 function result(o){
   chapter=o.i;sim=o.sim;
   let win=o.ok;
+  const plan=win&&o.first&&!o.sim&&!o.side&&auxTypes.find(z=>z.at===o.i+1);
   const details=[
     ['击落',o.kills],o.saved?['救援',o.saved]:o.signals?['信标',o.signals]:['最高连击',o.combo],['擦弹',o.graze],['受击',o.hits],['邮袋',o.mail+' / 2'],['得分',pad(o.points,7)]
   ];
@@ -791,6 +825,7 @@ function result(o){
       `<p>经验 <b>+${o.xp}</b>　 信用点 <b>+${o.money}</b> ${o.stamp?'　<span class="cyan">新邮戳</span>':''}</p>
       <p class="sub">${o.side?(o.extra?'★ 首次加分　信赖 +1　已含 350 CR 奖励':o.bonus?'★ 加分目标达成':'可重飞加分　·　'+bonusNames[o.side]):o.levels?'飞行员提升至 LV.'+s.lvl+(o.pts?'　·　获得 '+o.pts+' 个能力点':'　·　能力已满'):'飞行员 LV.'+s.lvl+'　·　经验 '+s.xp+' / '+needXP(s.lvl)}</p>`:
       `<p>飞行员已安全弹射。${o.boatLost?'靠近运输艇修复护甲，替它挡下敌弹。':!sim&&s.losses>=2?'下次出击获得额外护盾。':''}</p><p class="sub">可切换难度重试。${charts[chapter][4]}</p>`}
+    ${plan?`<p class="blueprint">获得图纸　${plan.key}　${plan.name}　·　武器研发 → 副武器</p>`:''}
     <div class="flex">
       ${!sim&&!o.side&&win&&o.mail?btn('mail:'+chapter,'拆阅信件','mail'):''}
       ${sim?btn('training','模拟大厅','back'):!win?btn(o.side?'case:'+o.side:'hub',o.side?'返回手记':'返回整备','back'):''}
@@ -919,7 +954,19 @@ function act(action){
     case 'inherit':return newGame(true);
     case 'chart':if(i<discovered())hub(min(i*10+9,s.passed));return;
     case 'logPage':return archive(i);
-    case 'gunPage':gunPage=i;return garage('lab');
+    case 'gunPage':
+      if(i>=0&&i<3){gunPage=i;garage('lab');mark(screenEl.querySelector('.labtab.chosen'));}return;
+    case 'develop':
+      if(scene==='lab'&&gunPage===2&&researchAux(s,i)){
+        const lv=s.mounts[i];
+        if(lv===1)s.aux=i;
+        persist();sfx('cash');mountShop(focus);
+        toast(auxTypes[i].name+(lv===1?'　已解锁并装备':'　LV.'+lv));
+      }return;
+    case 'mount':
+      if(scene==='lab'&&gunPage===2&&s.mounts[i]){
+        s.aux=i;persist();mountShop(focus);toast('已装备'+auxTypes[i].name);
+      }return;
     case 'shelf':shelf=i;return archive();
     case 'tables':return cafe();
     case 'case':return caseView(i);
@@ -1027,6 +1074,11 @@ function keyboard(e){
     return;
   }
   if(k==='Escape'||(k==='KeyP'&&scene==='fight')){back();return;}
+  if(scene==='lab'&&gunPage===2&&!modal&&auxKeys.includes(k)){
+    const i=auxKeys.indexOf(k);
+    if(s.mounts[i])act('mount:'+i);else toast(auxTypes[i].name+'　·　'+auxHint(i,s.passed));
+    return;
+  }
   if(scene==='brief'&&!modal&&auxKeys.includes(k))return prepAux(auxKeys.indexOf(k));
   if(scene==='fight'&&!modal){
     keys.add(k);if(sortie.done)return;
