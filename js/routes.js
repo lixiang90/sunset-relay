@@ -3,7 +3,7 @@ const STAGES=30, FINAL=29, INTRO=30, PAGE=10;
 const acts=['海风有信','越过暗面','第零封信'];
 const actOf=i=>i===INTRO?0:clamp(floor(i/PAGE),0,2);
 const actLabel=i=>['第一幕','第二幕','第三幕'][actOf(i)];
-const names=['守门犬','潜潮鲸','碎星蝶','提灯人','熔炉之心','白鸦','永昼协议','铸钟者','百足列车','折翼鳐','剪线鹤','龟甲堡','继日号','玻璃教堂','织网蛛','逆时漏斗'];
+const names=['守门犬','潜潮鲸','碎星蝶','提灯人','熔炉之心','白鸦','永昼协议','铸钟者','百足列车','折翼鳐','剪线鹤','龟甲堡','继日号','玻璃教堂','织网蛛','逆时漏斗','听潮灯塔','瓶中水母','倒片机','双头邮戳'];
 const tactics=[
  '红色预瞄线标记主炮落点。向上或向下冲刺。',
  '鱼雷会追踪一段时间，急转或冲刺甩开它。',
@@ -20,7 +20,11 @@ const tactics=[
  '甲板炮与无人机同时出动。侧移躲开三轮追射。',
  '彩窗折射出扇形弹。瞄准中央棱镜，留意折返的光弹。',
  '蛛网封锁一半空域，跟着预警线换边。',
- '沙漏会冻结子弹再同时释放。观察亮起的弹群。'
+ '沙漏会冻结子弹再同时释放。观察亮起的弹群。',
+ '每轮扫描留一道缺口。盯住灯塔，下一道缺口会朝反方向移动。',
+ '浮囊放出救生舱，触须扔下棘雷。先打雷，再接舱。',
+ '底片闪白后，旧弹会倒转。避开原路，别在同一高度久留。',
+ '双臂先后记下你的位置。引开第一道印记，绕到反侧开火。'
 ];
 const orders={
   hunt:['歼击','击破拦截目标'],
@@ -65,11 +69,37 @@ const routes=[
  ['朝曦镜庭','最后一下','零号投递口',6,6,'hunt','0202 3333 7c7 44b 6556 e2e2 0a00 666 4c4 17e71 66b 2c72 464','解除永昼协议，签收全城的信','窗户一扇一扇亮起来了。','雨燕七号，全船都在听。'],
  ['旧港防波堤','伞柄朝上','霞湾旧港',0,7,'rescue','000 303 818 111','接住救生舱，掩护陌生人离港','我替你接上了试验武器！','不对，它在给海面上的钟上弦！']
 ];
+const sideRank=[0,15,12,19,13,19,27,26];
+routes.push(
+ ['微光海堤','替她换灯','海图西岸',2,16,'signal','818 0g0 131 a3f 22 7j7 803 1g1 272 6b6 33i 1f1 62 713','沿旧海堤重接断电的引航灯','右耳交给你，左耳我来听。','看见那扇小店的窗子了！'],
+ ['红线跑道','第一次着陆','旧教练场',0,-1,'guard','330 80a 717 42 0f0 a0a 318 b5b 32 8h8 731 811 g3g 303 71a','在教练机落地前清理跑道','那些旧靶子，正好让我试试新家伙。','机轮放下来了。你听，着地了！'],
+ ['证人渡口','空椅子号','旧海事厅',3,-1,'escort','83a 79f 33i 444 80k 11g 686 j37 0a4 3737 1i1 0f0 bbb 476 8k8 222','把证人和供词一起送上法庭','船舷太低，记得替她挡住炮火。','对岸有人替我们拉缆绳。'],
+ ['夜灯疗养院','空出一张床','流动病房',1,17,'rescue','808 g37 272 a5a 33h b2b 133 4f4 887 07i 3h3 414 727 4a4','收回悬在高空的应急病床','里面有我的同行。她们一直没下班。','这是最后一班救护车了。'],
+ ['胶片隧道','剪掉追缉令','梨园影场',4,18,'storm','11g 1i1 833 55h a2k 0g0 484 b7b 2h2 888 ccc 13i 626 f4f 734','烧断旧放映机里的通缉底片','三盏灯灭之前，我来给你指路。','我准备好了。这一次我会看到最后。'],
+ ['旧信风带','两袋冬天','回收场',5,19,'hunt','3e3 0h0 66f je7 273 3i3 777 14g 4k4 b7b 62h 8a8 44f 1313 667 4j4','从分拣井上方找回褪色的邮袋','信在旧航线的上边和下边各一袋。','我在终点给你留了灯。'],
+ ['砖路尽头','第五步半','旧街第六巷',6,-1,'guard','b0b 77j 4g4 12f 1331 0h0 8a8 22k 717 3e3 7i7 666 6f6 1131 4j4 66k 323','从弹道间隙找回最后一段脚步声','风擦过机身，就像那时候的心跳。','成功定位。下一步交给我。']);
+// Insert reinforcements between the original opening and closing formations.
+const reinforcements=[
+ '00 101 38','31 088 11','a0 383 14','318 070 838','100a 4f 311 44','885 1g1 355 3f3',
+ '08f 414 878 0g0','338 7g7 81f 27a','55h 33b g7g 024','8a8 414 2h2 8g8 6f6',
+ '7f7 303 8i8 4g4','a5a 22h 5f5 0g0','2g2 b7b 33i 16f','3h3 2f2 8a8 13i',
+ '4f4 7i7 66g b8b 1a1','8h8 3i3 7j7 2b2','0g0 3f3 8a8 1j1 8i8','446 6f6 h5h bjb 317',
+ '9f9 4g4 8k8 1i1 777','e7e 20f j2j 34i 8k8','1g1 77j bbb h3h 8i8','7g7 3k3 2i2 60f b3b',
+ 'a2h 1f1 46g j7j 18i','8k8 9f9 1i1 1313 7j7','b0b 7i7 22g j3j 46f','h5h e6e 7j7 3k3 8g8',
+ 'e1e 83k j3j 46f 71h 868','4f4 7g7 7j7 18i 38k 6e6','4g4 61f 18i j6j 8k8 7h7',
+ '6f6 1g1 e2e 88k 7j7 3i3 4h4'
+];
 const skiesAt=i=>routes[i][3],bossAt=i=>routes[i][4],orderAt=i=>routes[i][5];
 const charts=routes.map(([area,title,,sky,boss,order,w,goal,call,warn])=>[area,title,names[boss]||orders[order][0]+'行动',goal,tactics[boss]||'坚持到撤离信号响起，无须全歼敌军。',call,warn]);
 const places=routes.map(r=>r[2]);
-const waves=routes.map(r=>r[6].split(' '));
-const numberOf=i=>i===INTRO?'00':pad(i+1);
+const waves=routes.map((r,i)=>{
+  const base=r[6].split(' ');
+  if(!reinforcements[i])return base;
+  const extra=reinforcements[i].split(' '),total=base.length;
+  extra.forEach((wave,j)=>base.splice(floor((j+1)*total/(extra.length+1))+j,0,wave));
+  return base;
+});
+const numberOf=i=>i===INTRO?'00':i>INTRO?'S'+(i-INTRO):pad(i+1);
 const isBreak=i=>i===9||i===19||i===FINAL;
 const schedule=[
   [],[1,3,5,8,10,12,15,17,19,24,28],[1,2,5,6,9,11,13,17,20,24,28],
@@ -85,7 +115,7 @@ function unlockedTalks(id,passed){return schedule[id].filter(min=>passed>=min).l
 const support=['','护盾 +14','火力 +10%','耐久 +25','维修量 +18','暴击 +8%','初始过载 +25%','充能 +30%'];
 const endNames=['远岸来信','万家灯火','一封慢信','每一扇窗','星期三的夜校','发条鸟修理铺','无人站的双人票','白鸦有巢'];
 const endHints=['牵引停云靠岸','交给居民投票','亲自留下守镜','全员信赖 3，三幕各 5 枚邮戳','闻笙信赖 8，曾用翼灯回应她','阿棠信赖 8，亲手开启档案','乔汀和岑野信赖各 6，救援 6 人','白鸦信赖 5，保留缓存，邮戳 12 枚'];
-function endAccess(s){
+function oldEndAccess(s){
   const count=s.stamps.filter(Boolean).length,b=s.bond;
   return [true,true,true,b.slice(1).every(n=>n>=3)&&[0,10,20].every(j=>s.stamps.slice(j,j+10).filter(Boolean).length>=5),
     b[1]>=8&&s.route[14]===1,b[2]>=8&&s.route[11]===0,b[4]>=6&&b[5]>=6&&savedPeople(s)>=6,b[7]>=5&&s.route[21]===0&&count>=12];

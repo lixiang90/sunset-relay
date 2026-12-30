@@ -5,14 +5,24 @@ let storageOK=true;
 function read(k,d){try{return JSON.parse(localStorage.getItem(k))??d;}catch{storageOK=false;return d;}}
 function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{if(storageOK)toast('浏览器未允许存档，进度仅在本次运行保留');storageOK=false;}}
 function fresh(){
-  return {passed:0,intro:true,ready:false,lvl:1,xp:0,pt:2,money:320,parts:[0,0,0,0],skills:[0,0,0,0],guns:[1,1,0,0,0,0,0,0],
+  return {echoes:{},arc:Array.from({length:8},()=>({step:0,picks:[null,null],last:-1,win:false,bonus:false})),swap:-1,cover:0,device:0,
+    clues:Array(7).fill(false),stats:{chain:0,beacons:0,escorts:0,graze:0},passed:0,intro:true,ready:false,lvl:1,xp:0,pt:2,money:320,parts:[0,0,0,0],skills:[0,0,0,0],guns:[1,1,0,0,0,0,0,0],
     equipped:0,bond:Array(8).fill(0),route:[],stamps:Array(STAGES).fill(false),rescues:Array(STAGES+1).fill(0),talks:Array(8).fill(0),stars:[],losses:0,dlg:null,last:null,ending:null};
+}
+function upgradeSave(data){
+  if(!data||data.arc)return data;
+  const state={...fresh(),...data};
+  if(state.dlg?.kind==='post')state.dlg.plain=true;
+  if(state.passed===STAGES)state.inherited=oldEndAccess(state);
+  // A previous escort victory already proves a successful delivery.
+  state.stats.escorts=state.stars.filter((rank,i)=>rank&&orderAt(i)==='escort').length;
+  return state;
 }
 const legacy=read('sunset-relay.flight.1',null);
 let endPicture=0,gunPage=0,crewPage=0,finalPage=0,logPage=0,roster=[],hiddenUI=false;
-let savegame=read(SAVE,null),s=savegame||fresh();
+let savegame=upgradeSave(read(SAVE,null)),s=savegame||fresh();
 const prefs={music:6,fx:6,mute:false,auto:true,difficulty:1,core:true,shake:true,text:1,...read(PREF,{})};
-const book={ends:[],pages:{},high:0,...read(BOOK,{})};
+const book={ends:[],pages:{},tails:{},high:0,...read(BOOK,{})};
 const slots=read(SAVE+'.manual',[null,null,null]);
 function persist(){savegame=s;write(SAVE,s);write(BOOK,book);}
 function needXP(l){return 110+l*40;}
@@ -91,7 +101,7 @@ function closeOverlay(){
   const hot=screenEl.querySelector('button.hot');if(hot)mark(hot);else initFocus();
 }
 function title(){
-  sim=false;record=null;autoRead=false;
+  practiceDevice=s.device;sim=false;record=null;autoRead=false;if(s.passed<STAGES)shelf=-1;
   const list=savegame?[
     ['continue','继续航行','play'],['new','新的旅程','star']
   ]:[['new','开始游戏','play']];
@@ -102,7 +112,7 @@ function title(){
       ${list.map(row=>btn(...row,'')).join('')}${icon('play','cursor')}
     </nav>
     <div class="keyhint"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>ENTER</kbd> 确认</div>
-    <div class="ver">SUNSET RELAY &nbsp; / &nbsp; 第零封信 &nbsp; V2.0</div>`);
+    <div class="ver">SUNSET RELAY &nbsp; / &nbsp; 第零封信 &nbsp; V3.0</div>`);
 }
 function settings(){
   const entry=(key,txt,body)=>`<div class="option"><span>${txt}</span>${btn('opt:'+key,body,'','opt')}</div>`;
@@ -132,7 +142,7 @@ function ask(text,action,caption='确定'){
   overlay('ask',`<h2>飞行确认</h2><p>${text}</p><div class="flex">${btn('cancel','取消','back')}${btn(action,caption,'play','btn gold')}</div>`,true);
 }
 function newGame(inherit=false){
-  sim=false;gunPage=crewPage=logPage=0;
+  sim=false;shelf=-1;notepage=gunPage=crewPage=logPage=0;
   s=fresh();
   if(inherit&&legacy){
     for(let key of ['money','pt','lvl','xp','equipped','parts','skills'])s[key]=structuredClone(legacy[key]);
@@ -154,7 +164,7 @@ function showSlots(){
    <p class="sub">手动存档独立于自动进度，开始新旅程时也会保留。</p>
    ${slots.map((data,i)=>{
      const state=data?.state;
-     const info=data?`<div>${state.intro?'序章':'第 '+pad(min(STAGES,state.passed+1))+' 章'}　${charts[state.intro?INTRO:min(FINAL,state.passed)][0]}　LV.${state.lvl}</div><div class="sub">${data.date}</div>`:'空存档';
+     const info=data?`<div>${state.intro?'序章':'第 '+pad(min(discovered(state)*PAGE,state.passed+1))+' 章'}　${charts[state.intro?INTRO:min(discovered(state)*PAGE-1,state.passed)][0]}　LV.${state.lvl}</div><div class="sub">${data.date}</div>`:'空存档';
      return `<div class="save-slot"><b>${pad(i+1)}</b><div>${info}</div>
        ${allowSave?btn('backup:'+i,'保存','','btn'):''}${btn('restore:'+i,'读取','','btn',!data)}</div>`;
    }).join('')}
@@ -209,32 +219,32 @@ function showLine(){
   if(!currentLine){finishScene();return;}
   if(!d.replay){s.dlg=d;persist();}
   lineTime=time;visibleCount=-1;lineFull=false;readyAt=0;
-  const row=currentLine,who=row.id,guest=crew[who],isSide=d.kind==='talk';
+  const row=currentLine,who=row.id,guest=crew[who],personal=d.kind==='thread',isSide=d.kind==='talk'||personal;
   let prev=transcript.slice(0,d.page+1).reverse();
   partner=prev.find(r=>r.id>0)?.id||transcript.find(r=>r.id>0)?.id||1;
   leftFace=prev.find(r=>r.id===0)?.face||'';
   rightFace=prev.find(r=>r.id===partner)?.face||'';
-  if(row.text==='咚。')sfx('knock');
+  if(row.text==='咚。'||row.stamp)sfx('knock');
   if(d.kind==='opening'&&d.page===0||d.i===FINAL&&row.text.startsWith('四十秒的底噪'))sfx('pair');
-  let chapterName=d.kind==='reply'?endNames[d.end]:d.kind==='wreck'?'捞上来的人':isSide?tableTalk[d.who][d.i][0]:charts[d.i][1];
-  const tag=d.kind==='reply'?'投递完成':isSide?'白帆号 · 舰内餐厅':places[d.i];
+  let chapterName=d.kind==='reply'?endNames[d.end]:d.kind==='wreck'?'捞上来的人':personal?strands[d.who].titles[d.i]:isSide?tableTalk[d.who][d.i][0]:charts[d.i][1];
+  const tag=d.kind==='reply'?'投递完成':personal?strands[d.who].room:isSide?'白帆号 · 舰内餐厅':places[d.i];
   let options='';
   if(row.options&&!d.replay){
     const start=row.final?finalPage*4:0;
-    const page=row.final?'<div class="choice-pages">'+btn('endPage:'+(1-finalPage),finalPage?'返回　/　第一组结局':'更多　/　第二组结局','book','btn')+'</div>':'';
+    const page=row.final?'<div class="choice-pages">'+[0,1,2,3].map(n=>btn('endPage:'+n,'第 '+(n+1)+' 组','','btn '+(n===finalPage?'on':''))).join('')+'</div>':'';
     options='<div class="answers '+(row.final?'four':'')+'">'+row.options.slice(start,start+4).map(([text,desc,id,a,lock],i)=>btn('choice:'+(i+start),
     '<span>'+text+'</span><em>'+desc+'</em>',lock?'lock':'play','answer',lock)).join('')+page+'</div>';
   }
   toScene('story',`
-    <div class="storyTop"><span class="kicker">${d.kind==='reply'?'尾声':isSide?'餐后时光':(d.replay?'回放  ':'')+ (d.i===INTRO?'序章':'第 '+numberOf(d.i)+' 章')}　</span>${chapterName}<small>${icon('pin')}${tag}</small></div>
+    <div class="storyTop"><span class="kicker">${d.kind==='reply'?'尾声':personal?'同伴手记':isSide?'餐后时光':(d.replay?'回放  ':'')+ (d.i===INTRO?'序章':'第 '+numberOf(d.i)+' 章')}　</span>${chapterName}<small>${icon('pin')}${tag}</small></div>
     <div class="storytools">${btn('hide','隐藏','','minor',false,'V 隐藏界面，点击或按键恢复')}${btn('history','回顾','book','minor')}${btn('autoRead',autoRead?'自动中':'自动','play','minor '+(autoRead?'accent':''))}
       ${btn('skip',d.replay?'结束':'跳过','skip','minor')}${square('menu','menu','菜单')}</div>
     ${options}
     <div class="speech panel" data-next="1" style="--tone:${guest?.tone||'#ffcf78'}">
       <div class="nameplate">${speaker(row)}<small>${guest?.role|| (who===-2?'SIGNAL':'白帆号')}</small></div>
       <p id="words" aria-live="polite"></p>
-      <span class="speech-count">${pad(d.page+1)} / ${pad(transcript.length+Number(d.kind==='pre'&&forks[d.i]!=null&&s.route[d.i]==null))}</span>
-      ${options?'<span class="nextline">请选择回应</span>':btn('next','继续','play','nextline minor')}
+      <span class="speech-count">${d.kind==='post'&&isBreak(d.i)?'归航记录　'+pad(d.page+1):pad(d.page+1)+' / '+pad(transcript.length+Number(d.kind==='pre'&&forks[d.i]!=null&&s.route[d.i]==null||personal&&d.i%2===0&&s.arc[d.who].picks[d.i/2]==null))}</span>
+      ${options?'<span class="nextline">请选择回应</span>':btn('next',row.button||'继续','play','nextline minor')}
     </div>`);
   if(options)lineFull=true;
   updateLine();
@@ -265,11 +275,16 @@ function nextLine(){
 function choose(i){
   const d=record,choice=currentLine.options[i];if(!choice||choice[4])return;
   if(d.kind==='post'){
-    book.pages[i]=epilogue(i,s);
+    book.pages[i]=epilogue(i,s);book.tails[i]=postscript(i,s);
     if(!book.ends.includes(i))book.ends.push(i);
-    begin({kind:'reply',i:FINAL,page:0,end:i});return;
+    begin({kind:'reply',i:FINAL,page:0,end:i,lead:book.tails[i]});return;
   }
-  if(s.route[d.i]==null){
+  if(d.kind==='thread'){
+    const a=s.arc[d.who],k=d.i/2;
+    if(a.picks[k]==null){
+      a.picks[k]=i;s.bond[d.who]+=1+Number(k===0&&i===wishes[d.who]);toast(choice[1]);sfx('cash');
+    }
+  }else if(s.route[d.i]==null){
     s.route[d.i]=i;s.bond[choice[2]]++;
     if(i===1)s.money+=decisionMoney[d.i]||0;
     toast(choice[1]);sfx('cash');
@@ -287,12 +302,22 @@ function finishScene(){
     if(!d.replay){s.dlg=null;s.ending=d.end;persist();}
     ending(d.end,!!d.replay);return;
   }
-  if(d.replay){record=null;if(d.kind==='talk')cafe();else archive(logPage);return;}
+  if(d.replay){record=null;if(d.kind==='thread')caseView(d.who);else if(d.kind==='talk')cafe();else archive(logPage);return;}
   s.dlg=null;
   if(d.kind==='opening'){persist();brief(INTRO);return;}
   if(d.kind==='wreck'){s.intro=false;persist();hub(0);toast('登舰成功　·　航线图和整备机库已开放');return;}
   if(d.kind==='pre'){
     s.ready=true;persist();brief(d.i);return;
+  }
+  if(d.kind==='thread'){
+    const id=d.who,a=s.arc[id];
+    if(a.step===d.i){
+      a.step++;a.last=s.passed;
+      if(d.i%2)s.bond[id]++;
+      if(a.step===3)toast('随行委托开放　·　'+charts[INTRO+id][0]);
+      else if(d.i%2)toast(crew[id].name+'信赖 +1');
+    }
+    persist();return caseView(id);
   }
   if(d.kind==='talk'){
     const id=d.who;
@@ -300,7 +325,7 @@ function finishScene(){
       s.talks[id]++;s.bond[id]++;
       toast(crew[id].name+'信赖 +1'+(s.bond[id]===3?'　协力效果已生效':''));
     }
-    persist();cafe();return;
+    persist();if(d.fromCase)caseView(id);else cafe();return;
   }
   persist();hub();
   const changed=[1,2,3,4,5,6,7].filter(id=>aboard(id,s.passed)!==aboard(id,s.passed-1));
@@ -355,8 +380,10 @@ function drawRoom(g,t,id,warm=false){
   }
 }
 function storyArt(g,t){
-  const d=record,side=d.kind==='talk',i=side?min(FINAL,max(0,s.passed-1)):d.i;
+  const d=record,side=d.kind==='talk'||d.kind==='thread',i=side?min(FINAL,max(0,s.passed-1)):d.i;
   const id=currentLine.id;
+  if(currentLine.stamp)return dispatchFrame(g,currentLine.stamp,t-lineTime);
+  if(currentLine.relic!=null)return evidenceFrame(g,currentLine.relic,t-lineTime);
   if(storyFrame(g,d,currentLine,t-lineTime))return;
   if(id===-3){
     box(g,'#09091b',-160,-96,960,552);
@@ -368,7 +395,7 @@ function storyArt(g,t){
       for(let n=0;n<98;n++)box(g,'#ffb46f',320+cos(tau*n/98)*92*r,137+sin(tau*n/98)*92*r,2,1);
     }g.globalAlpha=1;twinkle(g,320,137,5);return;
   }
-  if(d.kind==='reply')weather(g,[0,3,6,6,5,4,1,2][d.end],t,false,t*1.5);
+  if(d.kind==='reply')weather(g,[0,3,6,6,5,4,1,2,0,3,1,6,6][d.end],t,false,t*1.5);
   else if(side||d.kind==='wreck'&&d.page>=5||[5,7,10,12,13,15,18,20,21,25].includes(i)&&!currentLine.cut)drawRoom(g,t,skiesAt(i),side);
   else if(i===INTRO&&d.kind==='opening'){weather(g,0,t,true);flypast(g,t,73,66+sin(t*2)*2,.65);}
   else routeWeather(g,i,t,t*4);
@@ -465,12 +492,12 @@ const c=skies[skiesAt(i)][6],open=i<=s.passed;
 }
 function hub(sel=min(s.passed,FINAL)){
   sim=false;selected=sel;nodes=networks[actOf(sel)];record=null;
-  const done=s.passed===STAGES,repeat=selected<s.passed,unread=availableTalks();
+  const done=s.passed===STAGES,repeat=selected<s.passed,unread=availableTalks(),dates=complement(s.passed).filter(hasDate).length;
   toScene('hub',`
-    ${strip('航线图','pin','title',`<span>白帆号　/　<b>LV.${pad(s.lvl)}</b></span><span class="cyan">${icon('mail')}${s.stamps.filter(Boolean).length} / 30</span><span class="accent">${icon('coin')}${s.money} CR</span>`)}
-<div class="chart-tabs">${acts.map((name,i)=>btn('chart:'+i,actLabel(i*10)+'　'+name,i*10>s.passed?'lock':'','btn '+(i===actOf(sel)?'on':''),i*10>s.passed)).join('')}</div>
+    ${strip('航线图','pin','title',`${btn('notes',puzzles.some((_,j)=>insight(j).ready)?'线索簿 ◆':'线索簿','book','btn')}<span>白帆号　/　<b>LV.${pad(s.lvl)}</b></span><span class="cyan">${icon('mail')}${stampsHere(actOf(sel))}</span><span class="accent">${icon('coin')}${s.money} CR</span>`)}
+<div class="chart-tabs">${chartsOpen(actOf(sel),'map')}</div>
     <aside class="dock panel"><div class="kicker">白帆号　/　舰内</div>
-    ${[['pilot','飞行员','person',s.pt?`可分配 ${s.pt} 点`:'查看能力'],['hangar','整备机库','wrench','雨燕 07'],['lab','武器研发','gun',guns[s.equipped][0]],['cafe','舰内餐厅','cup',unread?`${unread} 段新谈话`:'同伴信赖']].map(([cmd,label,ic,t])=>btn(cmd,`<span>${label}<small>${t}</small></span>`,ic,'docklink')).join('')}
+    ${[['pilot','飞行员','person',s.pt?`可分配 ${s.pt} 点`:'查看能力'],['hangar','整备机库','wrench','雨燕 07'],['lab','武器研发','gun',guns[s.equipped][0]],['cafe','舰内餐厅','cup',dates?`${dates} 位可赴约`:unread?`${unread} 段新谈话`:'同伴信赖']].map(([cmd,label,ic,t])=>btn(cmd,`<span>${label}<small>${t}</small></span>`,ic,'docklink')).join('')}
     </aside>
     <div class="station-info panel"><div><div class="kicker">${repeat?'自由重飞':'主线任务'}　/　${pad(sel+1)}　 ${charts[sel][0]}</div>
       <h2>${charts[sel][1]}</h2><div class="sub">${charts[sel][3]}${repeat&&s.stars[sel]?'　·　最佳 '+s.stars[sel]:''}</div></div>
@@ -491,15 +518,16 @@ function cafe(page=crewPage){
   const list=roster.map((id,j)=>{
     const c=crew[id],read=s.talks[id],open=read<unlockedTalks(id,s.passed);
     return `<div class="table" style="left:${52+((3-roster.length)/2+j)*404}px;--tone:${c.tone}">
-      <div class="kicker">${c.role}　/　${read} · ${tableTalk[id].length}${read?btn('past:'+id,'回顾','book','past'):''}</div><h2>${c.name} <span>${icon('heart')} ${s.bond[id]}</span></h2>
+      <div class="kicker">${c.role}　/　日常 ${read}${read?btn('past:'+id,'回顾','book','past'):''}</div><h2>${c.name} <span>${icon('heart')} ${s.bond[id]}</span></h2>
       <p>${s.bond[id]>=3?'协力生效':'信赖 3 解锁'}　·　${support[id]}</p>
-      ${btn('talk:'+id,open?'谈谈「'+tableTalk[id][read][0]+'」':read===tableTalk[id].length?'谈话已完结':'下一站再聊','cup','btn',!open)}</div>`;
+      ${btn('talk:'+id,open?'谈谈「'+tableTalk[id][read][0]+'」':read===tableTalk[id].length?'谈话已完结':'下一站再聊','cup','btn',!open)}
+      ${btn('case:'+id,(hasDate(id)?'◆ ':'')+strands[id].title+'　'+s.arc[id].step+'/4','book','btn journal'+(hasDate(id)?' accent':''))}</div>`;
   }).join('');
   const tabs=Array.from({length:Math.ceil(active.length/3)},(_,i)=>{
-    const names=active.slice(i*3,i*3+3).map(id=>crew[id].name+(unlockedTalks(id,s.passed)>s.talks[id]?' ◆':'')).join('　');
+    const names=active.slice(i*3,i*3+3).map(id=>crew[id].name+(hasDate(id)||unlockedTalks(id,s.passed)>s.talks[id]?' ◆':'')).join('　');
     return btn('crewPage:'+i,names,'','btn '+(i===crewPage?'on':''));
   }).join('');
-  toScene('cafe',`${strip('舰内餐厅','cup')}${list}<div class="crew-tabs">${tabs}</div><div class="cafe-help">信赖满 3 获得协力，离舰时暂停　·　可补读　/　累计救援 ${savedPeople(s)} 人</div>${btn('hub','返回航线','back','btn dock-back')}`);
+  toScene('cafe',`${strip('舰内餐厅','cup')}${list}<div class="crew-tabs">${tabs}</div><div class="cafe-help">${s.passed>=FINAL?'自由赴约':shifts[s.passed%3]+'　·　首通换班'}　/　下方手记开启个人剧情　·　累计救援 ${savedPeople(s)} 人</div>${btn('hub','返回航线','back','btn dock-back')}`);
 }
 function paintCafe(g,t){
   drawRoom(g,t,skiesAt(min(s.passed,FINAL)),true);
@@ -554,29 +582,31 @@ function paintShop(g,t){
   }
 }
 function training(n=0){
-  sim=true;selected=n;chapter=n;const page=actOf(n);
+  n=clamp(n,0,discovered()*PAGE-1);sim=true;selected=n;chapter=n;const page=actOf(n);
   toScene('sim',`${strip('模拟战斗','ship','title',`<span class="cyan">独立模拟　/　全武器开放</span>`)}
-    <div class="sim-pick panel"><div class="sim-tabs">${[0,1,2].map(i=>btn('sim:'+i*10,actLabel(i*10),'','btn '+(i===page?'on':''))).join('')}</div>
+    <div class="sim-pick panel"><div class="sim-tabs">${chartsOpen(page,'sim')}</div>
       ${charts.slice(page*10,page*10+10).map((row,j)=>{const i=page*10+j;return btn('sim:'+i,`<b>${pad(i+1)}</b> ${row[0]}`,'','sim-row '+(n===i?'active':''))}).join('')}</div>
     <div class="sim-target"><div class="kicker">拦截目标　/　${pad(n+1)}</div><h1>${charts[n][2]}</h1></div>
     <div class="sim-info panel"><p>${charts[n][4]}</p><div class="sub">不影响剧情存档　·　最高分 ${pad(book.high,7)}</div>
       <div class="flex">${btn('difficulty','难度 · '+difficulties[prefs.difficulty])}${btn('simLaunch','开始模拟','play','btn gold')}</div></div>`,14);
+  mark(screenEl.querySelector('[data-cmd="simLaunch"]'));
 }
 function brief(n,trainingMode=false){
   chapter=n;sim=trainingMode;
-  const ready=s.losses>=2&&!sim;
+  const ready=s.losses>=2&&!sim,id=max(0,n-INTRO);
   toScene('brief',`
-    ${strip(trainingMode?'模拟出击':'出击准备','ship',sim?'training':n===INTRO?'title':'hub',`<span class="accent">${sim?'全武器开启':'雨燕号　 /　 LV.'+pad(s.lvl)}</span>`)}
-    <div class="brief-name"><div class="kicker">${n===INTRO?'序章':actLabel(n)}　/　${numberOf(n)}</div><h1>${charts[n][0]}</h1>
-      <p>${charts[n][3]}</p></div>
+    ${strip(trainingMode?'模拟出击':id?'随行委托':'出击准备','ship',sim?'training':n===INTRO?'title':id?'case:'+id:'hub',`${btn('plan','敌情　/　'+devices[chosenDevice()][0],'book','btn')}<span class="accent">${sim?'全武器开启':'雨燕号　 /　 LV.'+pad(s.lvl)}</span>`)}
+    <div class="brief-name"><div class="kicker">${n===INTRO?'序章':id?crew[id].name:acts[actOf(n)]}　/　${numberOf(n)}</div><h1>${charts[n][0]}</h1>
+      <p>${charts[n][3]}</p>${id?`<p class="escort-hint">${supportLabel(s,id)}　·　加分条件　${bonusNames[id]}</p>`:''}</div>
     <div class="intel panel"><div class="kicker">拦截目标</div><h2>${charts[n][2]}</h2>
-      <p>${charts[n][4]}</p><div class="sub">${n===INTRO?'试验炮已接通，八种武器均可用。':ready?'援护已开启 · 护盾 +35':orders[orderAt(n)][1]+'　·　收信得邮戳'}</div>
+      <p>${charts[n][4]}</p><div class="sub">${n===INTRO?'试验炮已接通，八种武器均可用。':ready?'援护已开启 · 护盾 +35':orders[orderAt(n)][1]+(id?'':'　·　收信得邮戳')}</div>
     </div>
     <div class="launch panel">
       <div class="lesson">${[['WASD','移动'],['空格','冲刺'],['1~8 / Q','切换武器'],['F','满能量过载']].map(([k,v])=>`<span><kbd>${k}</kbd> ${v}</span>`).join('')}</div>
       <div class="launchrow"><span class="sub">${prefs.auto?'自动开火':'按住 J 开火'}　·　按住鼠标或触屏拖动战机</span>
         ${btn('difficulty',difficulties[prefs.difficulty]+'难度')}${btn('launch','立即出击','ship','btn gold')}</div>
     </div>`,1);
+  mark(screenEl.querySelector('[data-cmd="launch"]'));
 }
 function paintBrief(g,t){
   routeWeather(g,chapter,t,t*4);
@@ -587,7 +617,7 @@ function paintBrief(g,t){
   const stage=bossAt(chapter);
   if(stage>=0)paintBoss(g,{stage,x,y:y+sin(t*2)*3,age:t},t);
   else for(let j=0;j<3;j++){
-    const k=parseInt(waves[chapter][j][0],16);
+    const k=parseInt(waves[chapter][j][0],36);
     g.drawImage(smallCraft(k),x-80+abs(j-1)*62,round(y-112+j*68+sin(t*2+j)*6),104,96);
   }
 }
@@ -601,7 +631,7 @@ function pilotForSim(n){
 function launch(){
   clearTimeout(toastTimer);$('#toast').classList.remove('on');
   keys.clear();sfx('go');
-  const b=sortie=new Sortie(chapter,sim?pilotForSim(chapter):s,sim),cfg=b.cfg;
+  const b=sortie=new Sortie(chapter,sim?{...pilotForSim(chapter),device:practiceDevice}:s,sim),cfg=b.cfg;
   toScene('fight',`
     <div class="tophud">
      <span class="mission">${numberOf(chapter)}　${charts[chapter][0]}</span>
@@ -631,7 +661,7 @@ function updateHud(force=false){
     width(d[key],p[key]/b.cfg[key]);
   }
   txt(d.score,pad(b.points,7));txt(d.mailcount,b.mail+'/2');
-  const task=b.carrier?'护航 '+Math.ceil(max(0,b.carrier.hp)/b.carrier.max*100)+'%':b.mode==='rescue'?'救援 '+b.saved+' 人':b.mode==='signal'?'信标 '+b.signals:orders[b.mode][0];
+  const task=b.side?bonusStatus(b).label:b.carrier?'护航 '+Math.ceil(max(0,b.carrier.hp)/b.carrier.max*100)+'%':b.mode==='rescue'?'救援 '+b.saved+' 人':b.mode==='signal'?'信标 '+b.signals:orders[b.mode][0];
   const trans=boss?.intermission===1;
   const cue=chapter===9?'沿蓝色通道避开主炮':chapter===19?'击毁上下两座炮台':'收集金色灯火 '+b.torches+' / 5';
   txt(d['flight-progress'],b.intro&&boss?'紧急通信　/　装甲无法穿透':trans?cue:task+'　/　'+(boss?'BOSS　'+charts[chapter][2]+'　'+Math.ceil(max(0,boss.hp/boss.max)*100)+'%':'航程　'+floor(min(100,t/b.bossAt*100))+'%　'+Math.ceil(max(0,b.bossAt-t))+'s'));
@@ -657,18 +687,25 @@ function finishFlight(){
   }
   const score={i:chapter,ok,first,saved:b.saved,signals:b.signals,boatLost:b.carrier?.hp<=0,grade:b.grade,points:b.points,mail:b.mail,kills:b.kills,hits:b.hits,combo:b.maxCombo,graze:b.graze,
     money:ok?b.pay:0,xp:ok?b.xp:0,levels:0,stamp:false,sim:b.sim};
+  if(b.side){score.side=b.side;score.bonus=bonusStatus(b).earned;}
   if(sim){
     book.high=max(book.high,b.points);write(BOOK,book);
   }else if(ok){
-    s.rescues[chapter]=max(s.rescues[chapter],b.saved);
-    if(first){s.passed++;s.ready=false;}
-    if(b.mail&&!s.stamps[chapter]){s.stamps[chapter]=true;score.stamp=true;}
+    s.stats.graze+=b.graze;s.stats.beacons+=b.signals;
+    s.stats.chain=max(s.stats.chain,b.maxCombo);if(b.carrier)s.stats.escorts++;
+    if(b.side){
+      const a=s.arc[b.side];
+      a.win=true;
+      if(score.bonus&&!a.bonus){a.bonus=true;s.bond[b.side]++;score.extra=true;score.money+=350;}
+    }else s.rescues[chapter]=max(s.rescues[chapter],b.saved);
+    if(first){s.echoes[chapter]=s.arc.map(a=>({step:a.step,win:a.win}));s.passed++;s.ready=false;}
+    if(!b.side&&b.mail&&!s.stamps[chapter]){s.stamps[chapter]=true;score.stamp=true;}
     s.losses=0;s.money+=score.money;s.xp+=score.xp;
     while(s.xp>=needXP(s.lvl)){
       s.xp-=needXP(s.lvl);s.lvl++;const pts=min(s.lvl<=12?2:1,40-s.pt-s.skills.reduce((a,b)=>a+b,0));s.pt+=pts;score.pts=(score.pts||0)+pts;score.levels++;
     }
     let rank='SABC';
-    if(!s.stars[chapter]||rank.indexOf(b.grade)<rank.indexOf(s.stars[chapter]))s.stars[chapter]=b.grade;
+    if(!b.side&&(!s.stars[chapter]||rank.indexOf(b.grade)<rank.indexOf(s.stars[chapter])))s.stars[chapter]=b.grade;
     s.last=score;persist();
   }else{s.losses++;persist();}
   result(score);
@@ -682,23 +719,24 @@ function result(o){
   toScene('result',`<div class="dim"></div><section class="report panel">
     <div class="kicker">${sim?'模拟报告':'任务报告'}　/　${numberOf(chapter)}　 ${charts[chapter][0]}</div>
     <div class="letter" style="color:${rankColor[o.grade]}">${win?o.grade:'×'}</div>
-    <h1>${win?'航段完成':o.boatLost?'运输艇受损':'战机迫降'}</h1>
+    <h1>${win?o.side?'委托完成':'航段完成':o.boatLost?'运输艇受损':'战机迫降'}</h1>
     <div class="details">${details.map(([k,v])=>`<span>${k} <b>${v}</b></span>`).join('')}</div>
     ${win?sim?`<p>模拟最高分　<b>${pad(book.high,7)}</b></p>`:
       `<p>经验 <b>+${o.xp}</b>　 信用点 <b>+${o.money}</b> ${o.stamp?'　<span class="cyan">新邮戳</span>':''}</p>
-      <p class="sub">${o.levels?'飞行员提升至 LV.'+s.lvl+(o.pts?'　·　获得 '+o.pts+' 个能力点':'　·　能力已满'):'飞行员 LV.'+s.lvl+'　·　经验 '+s.xp+' / '+needXP(s.lvl)}</p>`:
+      <p class="sub">${o.side?(o.extra?'★ 首次加分　信赖 +1　已含 350 CR 奖励':o.bonus?'★ 加分目标达成':'可重飞加分　·　'+bonusNames[o.side]):o.levels?'飞行员提升至 LV.'+s.lvl+(o.pts?'　·　获得 '+o.pts+' 个能力点':'　·　能力已满'):'飞行员 LV.'+s.lvl+'　·　经验 '+s.xp+' / '+needXP(s.lvl)}</p>`:
       `<p>飞行员已安全弹射。${o.boatLost?'靠近运输艇修复护甲，替它挡下敌弹。':!sim&&s.losses>=2?'下次出击获得额外护盾。':''}</p><p class="sub">可切换难度重试。${charts[chapter][4]}</p>`}
     <div class="flex">
-      ${!sim&&win&&o.mail?btn('mail:'+chapter,'拆阅信件','mail'):''}
-      ${sim?btn('training','模拟大厅','back'):!win?btn('hub','返回整备','back'):''}
+      ${!sim&&!o.side&&win&&o.mail?btn('mail:'+chapter,'拆阅信件','mail'):''}
+      ${sim?btn('training','模拟大厅','back'):!win?btn(o.side?'case:'+o.side:'hub',o.side?'返回手记':'返回整备','back'):''}
       ${!win?btn('difficulty',difficulties[prefs.difficulty]+'难度'):''}
-      ${sim||!win?btn('launch','再次出击','ship','btn gold'):btn('collect',o.first?'继续剧情':'返回航线','play','btn gold')}
+      ${sim||!win?btn('launch','再次出击','ship','btn gold'):btn('collect',o.side?'返回手记':o.first?'继续剧情':'返回航线','play','btn gold')}
     </div></section>`,!win?2:sim||o.mail?1:0);
   if(win)sfx('cash');
 }
 function continueAfter(){
   const o=s.last;if(!o)return;
   s.last=null;
+  if(o.side){persist();return caseView(o.side);}
   if(o.first)begin({kind:'post',i:o.i,page:0});
   else{persist();hub(o.i);}
 }
@@ -722,19 +760,20 @@ function ending(kind,replay=false){
     <div class="flex">${replay?'':btn('endhub','返回母舰','ship')}${btn(replay?'archive':'endtitle',replay?'返回档案':'返回标题','back','btn gold')}</div></div>`);
 }
 function archive(page=logPage){
-  sim=false;logPage=page;record=null;
+  page=clamp(page,0,discovered()-1);sim=false;logPage=page;record=null;
+  if(s.passed===STAGES&&shelf<0)shelf=0;
   const which=page*10;
-  const tabs=acts.map((v,i)=>btn('logPage:'+i,actLabel(i*10),'','btn '+(page===i?'on':''))).join('');
-  toScene('archive',`${strip('航行档案','book','title',`<span>结局　<b>${book.ends.length} / 8</b></span><span>邮戳　<b>${s.stamps.filter(Boolean).length} / 30</b></span>`)}
+  const tabs=chartsOpen(page,'log'),complete=s.passed===STAGES&&!s.last?.first&&s.dlg?.kind!=='post',show=complete||book.ends.length&&shelf>=0;
+  toScene('archive',`${strip('航行档案','book','title',`${complete?'<span>结局　<b>'+book.ends.length+' / '+endNames.length+'</b></span>':''}<span>本区邮戳　<b>${stampsHere(page)}</b></span>`)}
    <div class="records panel"><div class="log-tabs">${tabs}${btn('watch:opening:'+INTRO,'序章','','btn',s.intro)}${btn('watch:wreck:'+INTRO,'登舰','','btn',s.intro)}</div>
    ${charts.slice(which,which+10).map((row,j)=>{const i=which+j;
-    return `<div class="replay"><b>${pad(i+1)}</b><span>${row[1]}</span>${s.stamps[i]?btn('mail:'+i,'','mail','mail-icon',false,'阅读邮袋里的信'):''}
+    return `<div class="replay"><b>${pad(i+1)}</b><span>${i<s.passed||i===s.passed&&s.ready?row[1]:'——'}</span>${s.stamps[i]?btn('mail:'+i,'','mail','mail-icon',false,'阅读邮袋里的信'):''}
     ${btn('watch:pre:'+i,'出发','','btn',i>=s.passed&&!(i===s.passed&&s.ready))}
     ${btn('watch:post:'+i,'归航','','btn',i>=s.passed||s.last?.first&&s.last.i===i)}</div>`}).join('')}
    </div>
-   <div class="unlocks panel">${endNames.map((v,i)=>btn('viewEnd:'+i,`<span>${book.ends.includes(i)?v:'结局 '+pad(i+1)}<em>${endHints[i]}</em></span>`,book.ends.includes(i)?'star':'lock','endingRow',!book.ends.includes(i))).join('')}
+   <div class="unlocks panel">${!show?album(page):`<div class="shelf">${[0,1].map(j=>btn("shelf:"+j,j?"08 — 13":"01 — 07","","btn "+(j===shelf?"on":""))).join("")}${complete?"":btn("shelf:-1","邮戳册","","btn")}</div>${endNames.map((v,i)=>floor(i/7)!==shelf?"":btn('viewEnd:'+i,`<span>${book.ends.includes(i)?v:'结局 '+pad(i+1)}<em>${complete?endHints[i]:book.ends.includes(i)?"已收藏":"尚无回信"}</em></span>`,book.ends.includes(i)?'star':'lock','endingRow',!book.ends.includes(i))).join('')}`}
     </div><div class="save-note">${icon('save')} ${savegame?'本机进度　·　已通关 '+s.passed+' 个航段':'在这里回看已解锁的章节'}</div>
-    ${s.passed===STAGES&&!s.last?btn('reviewEnd','重选结局','book','btn review-link'):''}
+    ${complete&&!s.last?btn('reviewEnd','重选结局','book','btn review-link'):''}
     ${btn('slots','手动存档','save','btn slot-link')}${btn('title','返回标题','back','btn gold dock-back')}`,0);
 }
 function readMail(i){
@@ -770,9 +809,11 @@ function back(){
   if(scene==='fight')return pause();
   if(scene==='story')return menu();
   if(scene==='ending')return exitEnding(false);
-  if(scene==='result'){if(!sim&&s.last)return continueAfter();return sim?training(chapter):hub();}
+  if(scene==='result'){if(!sim&&s.last)return continueAfter();return sim?training(chapter):chapter>INTRO?caseView(chapter-INTRO):hub();}
   if(scene==='brief'&&chapter===INTRO)return title();
   if(scene==='brief'&&sim)return training(chapter);
+  if(scene==='case')return cafe();
+  if((scene==='brief'||scene==='result')&&chapter>INTRO)return caseView(chapter-INTRO);
   if(scene==='title')return;
   if(['hub','sim','archive'].includes(scene))return title();
   hub();
@@ -791,9 +832,23 @@ function act(action){
       return newGame();
     case 'startClean':return newGame();
     case 'inherit':return newGame(true);
-    case 'chart':if(i*10<=s.passed)hub(min(i*10+9,s.passed));return;
+    case 'chart':if(i<discovered())hub(min(i*10+9,s.passed));return;
     case 'logPage':return archive(i);
     case 'gunPage':gunPage=i;return garage('lab');
+    case 'shelf':shelf=i;return archive();
+    case 'tables':return cafe();
+    case 'case':return caseView(i);
+    case 'swap':if(standing(i).canSwap){s.swap=s.passed;s.cover=i;persist();return visit(i,s.arc[i].step);}return;
+    case 'thread':return visit(i,v);
+    case 'side':if(s.arc[i].step>=3)return brief(INTRO+i);return;
+    case 'notes':{
+      const j=puzzles.findIndex((_,n)=>insight(n).ready);
+      return notebook(j>=0?j:insight(notepage).n?notepage:0);
+    }
+    case 'note':return notebook(i);
+    case 'deduce':return deduce(i);
+    case 'plan':return planFlight();
+    case 'device':if(sim)practiceDevice=i;else{s.device=i;persist();}closeOverlay();brief(chapter,sim);planFlight();return;
     case 'crewPage':return cafe(i);
     case 'past':return pastTalks(i);
     case 'listen':return begin({who:i,i:v,kind:'talk',page:0},true);
@@ -806,7 +861,7 @@ function act(action){
     case 'saveSlot':return storeSlot(i);
     case 'restore':return ask('确认读取位置 '+pad(i+1)+' 吗？当前自动进度将由这份存档替换。','loadSlot:'+i,'读取');
     case 'loadSlot':
-      s=JSON.parse(JSON.stringify(slots[i].state));record=null;persist();return resume();
+      s=upgradeSave(JSON.parse(JSON.stringify(slots[i].state)));record=null;persist();return resume();
     case 'settings':return settings();
     case 'help':return help();
     case 'opt':case 'vol':setOption(par,v||1);settings();initFocus(focus);return;
@@ -821,7 +876,7 @@ function act(action){
     case 'mail':return readMail(i);
     case 'history':return historyView();
     case 'watch':return begin({kind:par,i:v,page:0},true);
-    case 'viewEnd':return begin({kind:'reply',i:FINAL,page:0,end:i},true);
+    case 'viewEnd':return begin({kind:'reply',i:FINAL,page:0,end:i,lead:book.tails[i]},true);
     case 'endtitle':return exitEnding(false);
     case 'endhub':return exitEnding(true);
     case 'reviewEnd':
@@ -851,9 +906,9 @@ function act(action){
     case 'equip':if(s.guns[i]){s.equipped=i;persist();garage('lab',focus);toast('已装备'+guns[i][0]);}return;
     case 'cafe':{
       const active=complement(s.passed);
-      const j=active.findIndex(id=>unlockedTalks(id,s.passed)>s.talks[id]);return cafe(j<0?0:floor(j/3));
+      const j=active.findIndex(id=>hasDate(id)||unlockedTalks(id,s.passed)>s.talks[id]);return cafe(j<0?0:floor(j/3));
     }
-    case 'talk':if(aboard(i,s.passed)&&s.talks[i]<unlockedTalks(i,s.passed))begin({i:s.talks[i],kind:'talk',page:0,who:i});return;
+    case 'talk':if(aboard(i,s.passed)&&s.talks[i]<unlockedTalks(i,s.passed))begin({i:s.talks[i],kind:'talk',page:0,who:i,fromCase:scene==='case'});return;
     case 'training':return training(sim?clamp(chapter,0,FINAL):0);
     case 'sim':return training(i);
     case 'simLaunch':return brief(selected,true);
@@ -863,7 +918,7 @@ function act(action){
     case 'boost':return sortie?.boost();
     case 'pause':return pause();
     case 'leave':return ask('撤回将放弃本次战斗的未结算奖励。','abandon','撤回');
-    case 'abandon':return sim?training(chapter):chapter===INTRO?title():hub();
+    case 'abandon':return sim?training(chapter):chapter===INTRO?title():chapter>INTRO?caseView(chapter-INTRO):hub();
     case 'restart':return ask('重新开始本段战斗？本次战斗的分数将重置。','launch','重新出击');
     case 'collect':return continueAfter();
   }
@@ -956,6 +1011,8 @@ function draw(dt){
     case 'title':titleArt(ctx,time);break;
     case 'story':storyArt(ctx,time);updateLine();break;
     case 'hub':worldMap(ctx,time);break;
+    case 'case':paintCase(ctx,time);break;
+    case 'notebook':drawRoom(ctx,time,skiesAt(min(s.passed,FINAL)),true);break;
     case 'cafe':paintCafe(ctx,time);break;
     case 'lab':case 'pilot':case 'hangar':paintShop(ctx,time);break;
     case 'brief':case 'sim':paintBrief(ctx,time);break;

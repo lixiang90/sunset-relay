@@ -9,7 +9,11 @@ const machines=[
  [[-75,3,-51,26,20,26,45,42,83,42,76,3],[-19,21,1,58,39,58,52,38,79,36,61,23]],
  [[-17,5,-34,63,-24,75,-4,60,8,25,29,74,47,76,60,12],[2,11,28,49,47,39,71,64,59,18]],
  [[-13,11,22,47,-33,80,-10,48,-32,27,-23,10],[5,5,57,32,54,43,14,69,39,35,-2,15]],
- [[-4,1,-59,59,-55,71,61,71,58,59,4,1],[-37,52,0,12,39,52,18,61,-18,61]]
+ [[-4,1,-59,59,-55,71,61,71,58,59,4,1],[-37,52,0,12,39,52,18,61,-18,61]],
+ [[-20,5,-16,47,-26,68,25,68,13,44,23,3],[-49,3,-41,22,-8,34,13,35,54,23,68,8,36,10]],
+ [[-49,0,-42,29,-23,53,6,61,24,49,30,12],[-6,9,31,27,46,50,72,47,37,55,16,36,-12,24]],
+ [[-57,4,-42,49,-17,74,22,62,59,5],[-17,8,22,56,63,49,76,14,45,10]],
+ [[-4,6,19,42,61,42,36,22,22,6],[-76,37,-71,68,-2,60,35,45,19,31,-49,42]]
 ];
 function makeFrame(k){
   const key='arm'+k;
@@ -43,6 +47,33 @@ function makeFrame(k){
     line(a,deep,x,y,x-47,y+16,6);line(a,lt,x,y,x-46,y+16,2);oval(a,c,x,y,5);oval(a,deep,x,y,3);
   }
   if(k===13)for(let i=0;i<4;i++)plate(a,[i*20-37,20,i*20-43,51,i*20-33,79-i%2*18,i*20-28,48],i%2?'#ff5f99':'#49c6ec');
+if(k===16){
+    box(a,deep,-27,48,54,14);box(a,lt,-25,50,49,7);
+    for(let i=-2;i<3;i++)box(a,pl,i*10-2,48,3,13);
+    plate(a,[-31,62,0,81,31,62],pl);
+  }
+  if(k===17){
+    for(let j=0;j<3;j++){
+      for(let x=0;x<58;x++){
+        let y=24+8*j+sin(x/9+j)*14+x*.33;
+        box(a,deep,x+20,y-1,3,6);box(a,c,x+20,y,2,2);
+      }
+      for(let r=9;r>0;r--)oval(a,[deep,pl,lt,c][r%4],-34+j*13,26+j*10,r);
+    }
+  }
+  if(k===18){
+    for(let x of [-19,33]){
+      const y=x<0?42:34,R=x<0?29:23;
+      for(let r=R;r>0;r--)oval(a,r===R?deep:r===R-2?lt:r>R-5?pl:r<7?c:dark,x,y,r);
+      for(let u=0;u<6;u++){let v=u*pi/3;oval(a,deep,x+R*.53*cos(v),y+R*.53*sin(v),5);}
+    }
+    for(let i=0;i<7;i++){box(a,deep,-23+i*6,63-i,5,5);box(a,lt,-22+i*6,64-i,2,2);}
+  }
+  if(k===19){
+    box(a,deep,-74,28,14,51);box(a,lt,-72,30,4,47);box(a,c,-68,33,5,40);
+    for(let j=0;j<6;j++)box(a,pl,-70,36+6*j,4,3);
+    plate(a,[-60,34,-17,44,-43,71,-59,70],lt);
+  }
   // Central chassis, brass rails and reactor.
   for(let j of [-1,1]){
     b.save();b.scale(1,j);
@@ -66,9 +97,16 @@ function guardian(g,e,t){
   for(let side of [-1,1]){
     g.save();g.scale(1,side);
     if(k===9||k===10||k===14)g.rotate(.16*sin(t*4));
+    if(k===17)g.rotate(.13*cos(3*t+side));
+    if(k===19)g.translate(-12-14*sin(4*t+side),2);
     let offset=k===11?(e.armor?-9:10):sin(t*2)*3;
     g.drawImage(wing,-90,round(-85+offset));g.restore();
     box(g,c,43,side*11-2,22+sin(53*t)*3,4);
+  }
+  if(k===18)for(let s of [-1,1]){
+    for(let j=0;j<6;j++){
+      let a=t*2+j*pi/3;box(g,'#fff4c6',-20+cos(a)*21,s*(42+sin(a)*21+sin(t*2)*3),3,3);
+    }
   }
   g.drawImage(body,-90,-85);
   glow(g,c,-7,0,33,.46+sin(t*8)*.23);
@@ -343,6 +381,7 @@ function landscape(i){
 }
 function routeWeather(g,i,t,speed=0){
   weather(g,skiesAt(i),t,false,speed);
+  if(i>INTRO)i=[0,2,5,18,13,16,25,20][i-INTRO];
   const x=-160-round((speed*.69+t*1.5)%1080);
   g.globalAlpha=.56;g.drawImage(landscape(i),x,0);g.drawImage(landscape(i),x+1080,0);g.globalAlpha=1;
   const filter=['#ffd7830d','#48b8ef20','#21398549','#d990a721','#60dbc722','#cdb9fb17','#ff623822','#ffef7d29','#6da5f92c','#c9365528','#6a64df24','#7cf4ff1d','#893ab527','#046d8830','#9ccaff12','#305bac24','#b6ebff33','#ff673922','#03074f36','#d95a4828','#05052247','#1e387d33','#91ffff20','#ffb03228','#c179ee28','#7d405d30','#ff699734','#fadc8928','#c73c2722','#fff28617','#41356344'];

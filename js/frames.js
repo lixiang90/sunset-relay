@@ -235,7 +235,7 @@ function storyFrame(g,d,row,t){
 
 // Each destination has its own company, light and souvenirs for the final photograph.
 function farewell(g,kind,t){
-  const views=[0,3,6,6,5,4,1,2],pairs=[[3,0],[5,6],[0,6],[2,1],[0,1],[0,2],[5,4],[7,0]];
+  const views=[0,3,6,6,5,4,1,2,0,3,1,6,6],pairs=[[3,0],[5,6],[0,6],[2,1],[0,1],[0,2],[5,4],[7,0],[0,3],[0,4],[5,0],[6,0],[1,7]];
   weather(g,views[kind],t,false,t*4);
   box(g,grad(g,0,182,0,347,'#0e102300','#0e1023aa','#0e1023'),-160,151,960,335);
   const [a,b]=pairs[kind];

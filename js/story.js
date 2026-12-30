@@ -68,6 +68,7 @@ const wreck=`
 砚她欠我七年前的一顿晚饭。你要去讨这笔账，船给你用。记住，我叫沈砚。名字不必记在好人那一栏。
 *那一晚我睡在轮机舱的吊床上。有人把姐姐的围巾洗了，晾在两根烫手的蒸汽管之间。
 棠明天早晨，来机库认领你的新翅膀。试验炮沉底了，我只捞回两张图纸。你得从最普通的脉冲炮练起。
+砚霞湾到钟塔，中途九站。敲响塔里的钟，签收单一到手，咱们就能回家。
 `;
 const scenes=[
 `*第一天　白帆号｜我在甲板上认出了雨燕。准确地说，我认出了那块写着我名字的补丁。
@@ -203,7 +204,7 @@ const scenes=[
 [30-]笙等等，把最后一下的录音放慢。那不是钟锤。
 *两下重的。四十秒。一记极轻的、从海峡另一头回来的敲击。
 笙陆遥，门里面有人。
-幕第一幕终　｜沈砚离舰。白帆号进入背光海域。`,
+幕沈砚离舰。｜押运旗升起。钟塔下方，一列夜车进站。`,
 
 `*第二天　暗面｜驾驶舱正中空了一把椅子。白帆号失去了船长，首先遇到的难题是没人知道开水壶放在哪里。
 棠找着了。在保险柜里。密码是我的生日。
@@ -359,7 +360,7 @@ const scenes=[
 [14b]遥短，短……你忘了最后一下！闻笙！你给我回来！
 [14a]遥我还没听见你叫我挂电话。闻笙，你说句话！
 *领航台整个沉进镜子的背面。我的驾驶屏上多出两张死亡证明。落款，今天下午五点。
-幕第二幕终　｜闻笙、岑野失联。舰上仅余三人。`,
+幕闻笙、岑野失联。｜白帆号，现有船员三人。`,
 
 `*第七天。餐厅里摆着七把椅子，桌上只有三只碗。阿棠把没用的碗一只只扣过来，声音很响。
 砚小陆，把那两张东西扔了。活要见人。
@@ -526,10 +527,12 @@ const scenes=[
 ];
 function chapterRows(d,s){
   if(d.kind==='opening')return verse(opening);
-  if(d.kind==='reply')return verse(replies[d.end]);
+  if(d.kind==='reply')return verse((d.lead?d.lead+'\n':'')+replies[d.end]);
   if(d.kind==='wreck')return conversation(wreck,INTRO,s);
+  if(d.kind==='thread')return threadRows(d,s);
   if(d.kind==='talk')return interlude(d.who,d.i);
   const out=conversation(scenes[d.i].split('~')[d.kind==='pre'?0:1],d.i,s);
+  if(d.kind==='post')debrief(out,d,s);
   if(d.i===FINAL&&d.kind==='post')out.push({id:0,text:'一把钥匙只够开一次门。天亮之前，我要亲手寄出第一封回信。',final:true,
     options:endNames.map((v,i)=>[v,endHints[i],0,null,!endAccess(s)[i]])});
   return out;
@@ -565,6 +568,7 @@ function forkFor(stage){
 }
 const decisionMoney={2:180,8:260,11:320,27:500};
 function epilogue(kind,s){
+ if(kind>=8)return newLetter(kind,s);
  const pages=[
  ['我们把停云拖到了霞湾的滩涂旁。两城第一次同时收到了停电通知。','一开始大家都抱怨。后来，街坊学会了隔着铁轨借蜡烛。开春的时候，那条旧铁轨两旁长满了番茄。','沈砚在闸口支了张桌子。每过来一户，他就站起来说一声对不起。一直站了四个月。最后一家，带着一条走不动路的狗。'],
  ['第一次表决开了七天，直到苗苗举手，问大人们什么时候可以让她回家写作业。','于是两城共同通过的第一条规则是，每天下午四点到六点，所有学校都要有阳光。大人们至今还在开会。','岑野替人搬来了七百把椅子。他说以前他只要动一个手指头就能干完的事，现在得花一整天。他搬得很高兴。'],

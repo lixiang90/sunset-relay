@@ -26,7 +26,7 @@ def use(page):
 auto_pilot = """() => {
   let b=sortie;
   while (!b.done&&b.t<200) {
-    let target=b.items.find(a=>a.k==='pod'&&a.x<265&&a.x>72)||b.items.find(a=>a.k==='mail'&&a.x<265&&a.x>72)||
+    let target=b.items.find(a=>a.k==='ring'&&a.x<260&&a.x>72)||b.items.find(a=>a.k==='pod'&&a.x<265&&a.x>72)||b.items.find(a=>a.k==='mail'&&a.x<265&&a.x>72)||
       b.enemies.filter(e=>e.x>110).sort((a,b)=>a.x-b.x)[0];
     b.drag={x:85,y:target?target.y:170};
     if(b.t>4&&!b.frame){b.frame=1;draw(0)}
@@ -64,9 +64,13 @@ with sync_playwright() as pw:
     p.keyboard.press('ArrowDown')
     p.keyboard.press('Enter')
     state('sim')
-    select('sim:20')
-    select('sim:24')
+    assert ev("!$('[data-cmd=\"sim:10\"]') && !screenEl.innerText.includes('第二幕')")
+    select('sim:4')
     select('simLaunch')
+    select('plan')
+    select('device:3')
+    select('close')
+    assert ev('s.device===0&&practiceDevice===3')
     select('launch')
     state('fight')
     p.keyboard.down('ArrowUp')
@@ -123,6 +127,10 @@ with sync_playwright() as pw:
     assert ev('s.route[0]==null&&s.bond[2]===0')
     ev("game.scrollTo(150,100)")
     assert ev("game.scrollLeft===0&&game.scrollTop===0")
+    for ui in ['hub','cafe','case:1','notes','archive','training']:
+        action(ui)
+        assert ev("!/(第二幕|第三幕|越过暗面|第零封信|第 29 章|背光锚地|影子河|\\/ 30|岑野|白鸦)/.test(screenEl.innerText)"),ui
+    action('hub')
     snap('map')
     print('Intro, controls and slots OK',start,flush=True)
     # use the most accessible difficulty for this progression test
@@ -139,6 +147,12 @@ with sync_playwright() as pw:
             state('brief')
             action('hub')
             assert ev('selected')==chapter
+        assert ev('discovered()')==chapter//10+1
+        if chapter in [10,20]:
+            action('training')
+            assert ev("document.querySelectorAll('.sim-tabs button').length")==chapter//10+1
+            assert chapter==20 or not ev("screenEl.innerText.includes('第三幕')")
+            action('hub')
         if chapter==10: assert not ev('aboard(3,s.passed)')
         if chapter==20: assert ev("JSON.stringify(complement(s.passed))")=="[2,3]"
         if chapter==25: assert ev("complement(s.passed).length===7")
@@ -154,6 +168,32 @@ with sync_playwright() as pw:
             }
           }
         }""")
+        if chapter==2:
+            # Resolve one event now, so that the next is gated by time and trust.
+            select('case:1')
+            select('thread:1:0')
+            action('skip')
+            select('choice:1')
+            p.reload()
+            select('continue')
+            assert ev("record.kind==='thread'&&s.arc[1].picks[0]===1&&currentLine.id===1")
+            action('skip')
+            assert ev("s.arc[1].step===1&&!standing(1).open")
+            action('tables')
+        if chapter==6:
+            # Her shift is occupied. Test both the decline and the accept paths.
+            action('case:2')
+            assert ev('standing(2).canSwap')
+            select('thread:2:0')
+            select('cancel')
+            assert ev('s.swap<0')
+            select('thread:2:0')
+            select('swap:2')
+            action('skip')
+            action('choice:0')
+            action('skip')
+            assert ev('s.swap===6&&standing(2).wait&&!standing(2).canSwap&&!standing(2).open')
+            action('tables')
         if chapter==25:
             action('crewPage:1')
             snap('cafe')
@@ -194,6 +234,11 @@ with sync_playwright() as pw:
             action('skip')
         state('brief')
         ev('draw(0)')
+        if chapter==29:
+            select('plan')
+            select('device:3')
+            select('close')
+            assert ev('s.device===3')
         action('launch')
         state('fight')
         if chapter==9:
@@ -214,14 +259,85 @@ with sync_playwright() as pw:
             assert ev("[s.money,s.xp,s.lvl]")==snapshot
         action('collect')
         state('story')
+        if chapter in [9,19,29]:
+            assert ev("discovered()")==chapter//10+1
+            ev("""()=>{
+              for(let i=0;i<transcript.length;i++){
+                const row=transcript[i];if(!row.stamp&&row.relic==null)continue;
+                record.page=i;showLine();draw(0);
+              }
+            }""")
+            if chapter==9:
+                p.reload()
+                select('continue')
+                assert ev("currentLine.stamp==='reverse'&&discovered()===1")
         ev("draw(0)")
         action('skip')
+    assert ev('s.passed===30 && !endAccess(s)[12] && !endAccess(s)[9]')
+    action('choice:0')
+    action('confirmEnd:0')
+    action('skip')
+    action('endhub')
+    state('hub')
+    select('notes')
+    snap('notes')
+    for j in range(7):
+        select('note:'+str(j))
+        correct=ev(f'puzzles[{j}][3]')
+        select('deduce:'+str((correct+1)%3))
+        assert not ev(f's.clues[{j}]')
+        select('deduce:'+str(correct))
+        assert ev(f's.clues[{j}]')
+    action('hub')
+    print('Proof',ev('[s.stats,savedPeople(s),s.stamps.filter(Boolean).length]'))
+    # Catch up on missed shifts after the last chapter. Each flight is played.
+    for j in range(1,8):
+        action('cafe')
+        action('crewPage:'+str((j-1)//3))
+        select(f'case:{j}')
+        for m in range(ev(f's.arc[{j}].step'),4):
+            if m==3:
+                if j==2:snap('handbook')
+                select('side:'+str(j))
+                state('brief')
+                if j==6:
+                    select('plan')
+                    select('device:2')
+                    snap('tactics')
+                    select('close')
+                select('launch')
+                state('fight')
+                assert ev(f"sortie.side==={j} && sortie.device===s.device")
+                outcome=ev(auto_pilot)
+                print('Contract',j,outcome,ev(f's.arc[{j}].bonus'))
+                assert outcome[0]=='win'
+                assert ev(f's.arc[{j}].win&&s.passed===30&&s.stamps.length===30&&s.stars.length===30')
+                if j==2:
+                    p.reload()
+                    select('continue')
+                select('collect')
+            state('case')
+            assert ev(f'standing({j}).open'),ev(f'standing({j})')
+            action(f'thread:{j}:{m}')
+            state('story')
+            action('skip')
+            if m%2==0:
+                action('choice:'+str(ev(f'wishes[{j}]') if m==0 else j%2))
+                action('skip')
+        state('case')
+        past=ev(f's.bond[{j}]')
+        select(f'thread:{j}:0')
+        action('skip')
+        assert ev(f's.bond[{j}]')==past
+        action('tables')
+        action('hub')
+    select('reviewEnd')
     print('End conditions',ev("[s.lvl,s.bond,s.talks,savedPeople(s),endAccess(s)]"),flush=True)
     assert ev("s.passed===STAGES&&endAccess(s).every(Boolean)&&s.talks.every((n,i)=>n===schedule[i].length)")
-    for i in range(8):
+    for i in range(13):
         state('story')
-        if i>=4:action('endPage:1')
-        action('choice:'+str(i))
+        if i>=4:select('endPage:'+str(i//4))
+        select('choice:'+str(i))
         assert ev('modal')=='ask'
         action('confirmEnd:'+str(i))
         state('story')
@@ -230,8 +346,8 @@ with sync_playwright() as pw:
         state('ending')
         assert ev('s.ending')==i
         action('endhub')
-        if i<7:action('reviewEnd')
-    assert ev('book.ends.length===8')
+        if i<12:action('reviewEnd')
+    assert ev('book.ends.length===13')
     select('title')
     select('archive')
     select('logPage:2')
@@ -242,6 +358,11 @@ with sync_playwright() as pw:
     select('watch:pre:24')
     select('skip')
     state('archive')
+    select('shelf:1')
+    select('viewEnd:12')
+    select('skip')
+    select('archive')
+    select('shelf:0')
     select('viewEnd:1')
     select('skip')
     select('archive')
@@ -287,10 +408,10 @@ with sync_playwright() as pw:
           if($('.intel').getBoundingClientRect().bottom>$('.launch').getBoundingClientRect().top)fails.push('intel'+i);
         }
       }
-      for(let i=0;i<8;i++){
+      for(let i=0;i<13;i++){
         ending(i,true);const rect=$('.letters').getBoundingClientRect();
         if(rect.top<0||rect.bottom>innerHeight)fails.push('end'+i);
-        if(tableTalk[i].length!==schedule[i].length)fails.push('talk'+i);
+        if(i<8&&tableTalk[i].length!==schedule[i].length)fails.push('talk'+i);
       }
       if(before!==JSON.stringify(s))fails.push('save');
       for(let i of [1,8,17,23]){
@@ -303,6 +424,53 @@ with sync_playwright() as pw:
     }""")
     print('Variant and layout audit',report,flush=True)
     assert not report['fails'] and report['options']==36
+    check=ev("""()=>{
+      // Paired answers must reach different branches, and no route may be left permanently locked.
+      let rows=0;
+      for(let id=1;id<=7;id++){
+        const v=fresh();v.intro=false;v.passed=29;v.bond[id]=11;
+        for(let i=0;i<4;i++){
+          const variants=new Set();
+          for(let j=0;j<8;j++){
+            v.arc[id]={step:4,picks:[j%2,j>>1&1],win:true,bonus:!!(j&4)};
+            const script=threadRows({i,who:id},v);
+            if(script.length<7||script.some(r=>!r.text||r.text.includes('undefined')||/^[ABCD?]/.test(r.text)))throw Error('Script '+id+'-'+i);
+            if(script.some(r=>r.options)!==(i%2===0))throw Error('Decision '+id+'-'+i);
+            variants.add(JSON.stringify(script));rows+=script.length;
+          }
+          if(variants.size!==(i===3?4:2))throw Error('Missing branch '+id+'-'+i+' '+variants.size);
+        }
+        v.arc[id].picks[0]=1-wishes[id];v.arc[id].bonus=false;
+        if(personalOK(v,id))throw Error('Premature invitation '+id);
+        v.arc[id].bonus=true;
+        if(!personalOK(v,id))throw Error('Bonus did not count '+id);
+        v.bond[id]=10;
+        if(personalOK(v,id))throw Error('Trust gate bypassed '+id);
+      }
+      for(let j=0;j<7;j++){
+        evidenceFrame(ctx,j,1);notebook(j);
+        if($('.guess').getBoundingClientRect().bottom>$('.paper').getBoundingClientRect().bottom)throw Error('Clipped guess '+j);
+      }
+      return rows;
+    }""")
+    print('All personal choices and bonus alternatives OK',check,flush=True)
+    # Use the old field set for both an in-progress automatic save and a completed slot.
+    ev("""()=>{
+      let old=JSON.parse(JSON.stringify(s));
+      for(let k of ['arc','clues','stats','device','echoes','swap','cover'])delete old[k];
+      const mid={...old,passed:10,dlg:{kind:'post',i:9,page:3}};
+      write(SAVE,mid);write(SAVE+'.manual',[{date:'V2.0',state:old},null,null]);
+    }""")
+    p.reload()
+    select('continue')
+    assert ev("record.page===3&&currentLine.text===conversation(scenes[9].split('~')[1],9,s)[3].text&&discovered()===1")
+    select('skip')
+    assert ev("discovered()===2&&s.arc[1].step===0")
+    action('slots')
+    select('restore:0')
+    select('loadSlot:0')
+    assert ev("endAccess(s).slice(0,8).every(Boolean)&&!endAccess(s)[12]&&s.passed===30&&s.bond[1]>0&&s.guns[0]===7")
+    print('V2.0 migration, completed and mid-conversation, OK',flush=True)
     p.close()
     mobile=browser.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True)
     use(mobile)

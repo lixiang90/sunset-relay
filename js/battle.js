@@ -32,8 +32,8 @@ function loadout(s){
       pods:l,seek:1+has(19,1)*.3,levels:s.guns.slice(),duration:5+has(25,1),magnet:has(13,0)?132:72
     };
   }
-const foeColors=['#fa5870','#ff9a3c','#b784ff','#56d3cf','#f05b42','#c09680','#ffe282','#ea518e','#ffb941','#ff796c','#61edfe','#ffa4c0','#a997ff','#f99854','#e0f7ff'];
-const bossColors=['#ff5350','#38dbec','#f27cff','#96ed91','#ff7a24','#e5efff','#ffcc4c','#ffb74e','#57e6dd','#8e8aff','#f6e2d8','#8de770','#ff8754','#ed84ff','#ff6359','#6fbbff'];
+const foeColors=['#fa5870','#ff9a3c','#b784ff','#56d3cf','#f05b42','#c09680','#ffe282','#ea518e','#ffb941','#ff796c','#61edfe','#ffa4c0','#a997ff','#f99854','#e0f7ff',...raiders.map(r=>r[2])];
+const bossColors=['#ff5350','#38dbec','#f27cff','#96ed91','#ff7a24','#e5efff','#ffcc4c','#ffb74e','#57e6dd','#8e8aff','#f6e2d8','#8de770','#ff8754','#ed84ff','#ff6359','#6fbbff','#62f5dd','#ff719e','#eed361','#fa794b'];
 const sprites=new Map();
 function outlined(img,color='#09091f'){
   let g=surface(img.width,img.height);
@@ -46,7 +46,8 @@ function smallCraft(k){
   const g=surface(52,48);g.translate(26,24);
   let c=foeColors[k],d='#222039',m='#55547b',l='#adb0d2',w='#fff9da',f='#ecf6fc',n='#100d22';
   const P=(col,...v)=>poly(g,col,...v),B=(col,...v)=>box(g,col,...v),E=(col,...v)=>oval(g,col,...v);
-  if(k>=8)interceptor(g,k,c);
+  if(k>=15)raiderArt(g,k,c);
+  else if(k>=8)interceptor(g,k,c);
   else if(k===-1){
     P(l,-12,-1,-21,-12,-12,-11,7,-4,19,0,1,5,-12,6,-18,4);
     P(f,-11,-3,-20,-11,-11,-10,6,-4,-1,2);
@@ -251,7 +252,7 @@ function paintBoss(g,e,t){
   g.restore();
 }
 
-const bounty=[20,28,42,24,65,18,85,48,32,80,42,49,55,36,95];
+const bounty=[20,28,42,24,65,18,85,48,32,80,42,49,55,36,95,69,74,48,82,69,77];
 const keys=new Set();
 const pressed=(...list)=>list.some(k=>keys.has(k));
 const distance=(u,v)=>(u.x-v.x)**2+(u.y-v.y)**2;
@@ -262,19 +263,20 @@ class Sortie {
     this.index=index;this.sim=sim;
     this.cfg={...loadout(s)};this.dif=prefs.difficulty;this.factor=[.66,1,1.32][this.dif];
     this.r=seed(351*(index+1));this.dist=0;this.t=0;this.wave=0;this.nextWave=1;
-    this.mode=orderAt(index);this.intro=index===INTRO;this.rank=this.intro?0:index;
+    this.mode=orderAt(index);this.intro=index===INTRO;this.rank=this.intro?0:index>INTRO?sideRank[index-INTRO]:index;
     this.stage=bossAt(index);this.flags=s.route;this.saved=0;this.signals=0;this.team=complement(s.passed);
     this.links=[];this.period=this.intro?3.15:index===FINAL?2.95:4.6-actOf(index)*.27;
     this.bossAt=waves[index].length*this.period+(this.stage<0?4:1.7);
     if(this.mode==='escort'){
-      let hp=125+index*4+(index===6&&s.route[6]===1?50:0);
+      let hp=125+this.rank*4+(index===6&&s.route[6]===1?50:0);
       this.carrier={x:49,y:193,hp,max:hp,ifr:0};
     }
+    outfit(this,s);
     if(this.intro)Object.assign(this.cfg,{levels:[3,2,2,2,2,2,2,2],pods:2,start:100});
     if(index===13&&s.route[13]===1)this.cfg.pods+=2;
     if(index===15&&s.route[15]===0)this.factor*=.64;
     if(index===FINAL){if(s.route[29]===0)this.cfg.start=100;else if(s.route[29]===1)this.cfg.shield+=40;}
-    this.factor*=1+this.rank*[.019,.034,.043][this.dif];
+    this.factor*=1+this.rank*[.019,.038,.047][this.dif];
     if(this.dif===2){this.factor*=1.12;this.cfg.regen*=.82;}this.boss=null;this.warn=false;
     this.p={x:90,y:172,vx:0,vy:0,hp:this.cfg.hp,shield:this.cfg.shield,energy:this.cfg.start,delay:0,cool:0,ifr:2,boost:0,dash:0,cd:0,podcd:0};
     this.weapon=this.intro?6:s.equipped;this.shots=[];this.enemies=[];this.bullets=[];this.effects=[];this.beams=[];this.items=[];this.labels=[];
@@ -283,7 +285,14 @@ class Sortie {
     this.total=waves[index].join('').length;
     this.assist=!!(s.losses>=2&&!sim);if(this.assist){this.p.shield+=35;this.cfg.shield+=35;}
   }
-  say(who,text,d=3.4){this.rad={who,text,left:d};}
+  say(who,text,d=3.4){
+    if(this.sim){
+      who=0;
+      if(text===charts[this.index][5])text=orders[this.mode][1]+'。';
+      if(text===charts[this.index][6])text=charts[this.index][4];
+    }
+    this.rad={who,text,left:d};
+  }
   label(x,y,str,col,life=.56){this.labels.push({x,y,str,col,life,ttl:life});}
   particle(x,y,vx,vy,time,col,d=2){this.effects.push({x,y,vx,vy,time,max:time,col,d});}
   boom(x,y,col='#ff9859',n=13){
@@ -375,8 +384,8 @@ class Sortie {
   }
   spawn(k,i=0,len=1,y=160,x=665){
     const r=this.r,idx=this.rank;
-    const hp=[17,26,45,19,96,36,120,42,22,67,39,36,47,29,82][k]*(1+idx*.076)*(this.dif===0?.81:this.dif===2?1.23:1);
-    const e={k,x,y,y0:y,hp,max:hp,age:0,phase:i*.68,r:[10,10,13,10,16,14,18,12,11,15,12,14,12,12,16][k],v:[89,78,50,142,43,75,48,76,67,49,81,73,49,70,46][k]*r(.9,1.11),fire:r(.55,1.35),flash:0,flip:i%2?1:-1};
+    const hp=[17,26,45,19,96,36,120,42,22,67,39,36,47,29,82,48,72,31,44,55,46][k]*(1+idx*.076)*(this.dif===0?.81:this.dif===2?1.23:1);
+    const e={k,x,y,y0:y,hp,max:hp,age:0,phase:i*.68,r:[10,10,13,10,16,14,18,12,11,15,12,14,12,12,16,13,16,13,12,14,13][k],v:[89,78,50,142,43,75,48,76,67,49,81,73,49,70,46,65,73,86,76,64,90][k]*r(.9,1.11),fire:r(.55,1.35),flash:0,flip:i%2?1:-1};
     if(k===5){e.rot=r(tau);e.v*=r(.87,1.6);}
     this.enemies.push(e);this.spawned++;
   }
@@ -384,11 +393,11 @@ class Sortie {
     let idx=this.index,w=this.wave++,row=waves[idx][w],r=this.r;
     let cy=w===0?170:r(92,256);
     for(let i=0;i<row.length;i++){
-      let k=parseInt(row[i],16),len=row.length,off=i-(len-1)/2,
+      let k=parseInt(row[i],36),len=row.length,off=i-(len-1)/2,
         y=w%3===0?cy+off*40:w%3===1?58+i*(218/max(1,len-1)):cy+sin(i*3.6)*80;
       this.spawn(k,i,len,clamp(y,54,294),663+(w%3===0?abs(off)*39:i*31));
     }
-    if(w===1)this.say(this.intro?1:this.team[idx%this.team.length],charts[idx][5]);
+    if(w===1)this.say(this.side||(this.intro?1:this.team[idx%this.team.length]),charts[idx][5]);
     const count=waves[idx].length;
     if(w===2||w===count-2)this.items.push({k:'mail',x:657,y:w===2?98:238,v:68,phase:0});
     if(w===floor(count/2))this.items.push({k:'heal',x:655,y:155,v:69,phase:1});
@@ -396,7 +405,7 @@ class Sortie {
     if(this.mode==='rescue'&&(w%2===0||idx===22&&this.flags[21]===1&&w===5))
       this.items.push({k:'pod',x:651,y:w%4?89:236,v:74,phase:1});
     if(this.mode==='signal'&&w%2)this.items.push({k:'ring',x:654,y:cy,v:96,phase:2});
-    if(this.stage<0&&w===count-1)this.say(this.team[0],charts[idx][6]);
+    if(this.stage<0&&w===count-1)this.say(this.side||this.team[0],charts[idx][6]);
     this.nextWave+=this.period;
   }
   gate(w){
@@ -405,10 +414,10 @@ class Sortie {
   }
   summon(){
     let i=this.index,h=this.intro?999999:(895+this.rank*146+this.rank*this.rank*1.9)*(isBreak(i)?1.38:1)*(i===22&&this.flags[22]===1?.68:1)*(this.dif===0?.71:this.dif===2?1.21:1);
-    if(!this.intro)h*=1+[0,.009,.016][this.dif]*i;
+    if(!this.intro)h*=1+[0,.009,.016][this.dif]*this.rank;
     this.boss={age:0,k:99,hp:h,max:h,x:718,y:165,r:36,stage:this.stage,flash:0,fire:1.65,turn:0,boss:true,charged:false,sweep:-1};
     this.enemies.push(this.boss);
-    this.say(this.intro?1:i===19?1:this.team.includes(3)?3:2,charts[i][6]);
+    this.say(this.side||(this.intro?1:i===19?1:this.team.includes(3)?3:2),charts[i][6]);
     if(typeof audioBus!=='undefined')audioBus.track('bell');
   }
   bullet(x,y,a,v=95,kind=0,d=11){
@@ -430,6 +439,7 @@ class Sortie {
       e.charged=true;this.flash=.14;this.shake=2;sfx('warn');this.label(e.x-8,e.y-49,'PHASE 2','#ff9072',1);
       this.items.push({k:'heal',x:624,y:clamp(340-p.y,75,269),v:88,phase:0});
     }
+    if(idx>=16)return contractPattern(this,e,dt);
     if(idx>=7){
       if(this.index>=[28,23,15,22,18,19,27,24,25][idx-7]&&!isBreak(this.index)&&hard){
         if(!e.secondWave){e.secondWave=1;this.say(2,'它改装过了！我在给你标出增援。',2.2);this.spawn(this.index>=20?14:11,0,1,p.y>160?73:253,600);}
@@ -484,6 +494,7 @@ class Sortie {
     if(e.boss)return this.bossAI(e,dt);
     if(e.mount)return batteryAI(this,e,dt);
     const t=e.age,k=e.k,p=this.p;
+    if(k>=15)return raiderAI(this,e,dt);
     if(k>=8)return droneAI(this,e,dt);
     e.x-=dt*(k===2&&e.x<501&&t<5.8?10:k===4&&e.x<512&&t<7?6:e.v);
     if(k===3)e.y+=clamp(p.y-e.y,-112,112)*dt;
@@ -507,6 +518,12 @@ class Sortie {
     p.hp=max(0,p.hp-max(0,d-p.shield));p.shield=max(0,p.shield-d);
     p.delay=this.dif===2?4:3.35;p.ifr=this.dif===2?.65:.88;this.hits++;this.combo=0;this.shake=3.6;this.flash=.11;
     this.label(p.x,p.y-7,'-'+d,'#ff7784');this.boom(p.x-6,p.y,'#5ffaff',6);sfx('hit');
+    if(!p.shield&&this.cfg.backup){
+      this.cfg.backup=false;p.shield=this.cfg.shield;this.label(p.x,p.y+19,'REBOOT','#8afffa',1);
+    }
+    if(this.device===0&&!this.repaired&&p.hp>0&&p.hp<=this.cfg.hp*.4){
+      this.repaired=true;p.hp=min(this.cfg.hp,p.hp+36);this.label(p.x+10,p.y+16,'ARMOR +36','#87ffac',1);
+    }
     if(!p.hp)this.end(false);
   }
   kill(e){
@@ -552,7 +569,7 @@ class Sortie {
     let boat=this.carrier;
     if(boat){
       boat.y=171+sin(this.t*.74)*91;boat.ifr=max(0,boat.ifr-dt);
-      if(near(p,boat,70))boat.hp=min(boat.max,boat.hp+dt*10);
+      if(near(p,boat,70))boat.hp=min(boat.max,boat.hp+dt*(this.cfg.winch?30:10));
     }
     if(this.stage<0&&this.t>=this.bossAt){this.end(true);return;}
     if(this.wave<waves[idx].length&&this.t>=this.nextWave)this.group();
@@ -560,7 +577,7 @@ class Sortie {
       this.checkin=true;
       const id=this.team[(this.index+1)%this.team.length];
       const text={storm:'红线出现了！去另一半空域。',signal:'穿过青环补充过载，不要勉强。',escort:'贴近运输艇就能给它修补护甲。',rescue:'白色救生舱，接住它！',hunt:'第二批邮袋在后面。收好就回来。',guard:'再撑半程。我在另一端接应你。'};
-      this.say(id,text[this.mode],2.9);
+      this.say(this.side||id,this.side?'随行委托加分　·　'+bonusNames[this.side]:text[this.mode],2.9);
     }
     if(this.t>this.bossAt&&!this.warn){
       this.warn=true;this.rad=null;sfx('warn');
@@ -576,7 +593,7 @@ class Sortie {
     for(let b of this.shots){
       if(this.done)break;
       b.age+=dt;
-      if(b.k===3){
+      if(b.k===3&&!this.enemies.some(e=>e.k===19&&near(b,e,153))){
         let target=null,dist=1e8;
         for(let e of this.enemies)if(!e.dead&&e.x<675){
           let q=distance(e,b)+(e.x<b.x-8?140000:0);
@@ -592,7 +609,7 @@ class Sortie {
         if(e.dead||e.x>656||b.hit?.has(e)||!near(e,b,e.r+(b.k===2||b.k>=4?7:3)))continue;
         if(b.hit)b.hit.add(e);else b.dead=true;
         if(e.intermission===1){this.particle(b.x,b.y,-35,45,.15,'#8cf8ff',3);if(b.dead)break;continue;}
-        const dealt=b.d*(e.boss&&b.k===3?.86:e.boss&&b.k===4?.8:1)*(e.armor?.19:1);
+        const dealt=b.d*(e.boss&&b.k===3?.86:e.boss&&b.k===4?.8:1)*(e.armor?(e.k===16&&(this.device===1||b.k===2||b.k===4)?1:this.device===1?.8:.19):1);
         if(b.k===5||b.k===6){
           let origin=e,hit=new Set([e]);
           if(b.k===5)this.boom(e.x,e.y,'#ff975d',19);
@@ -618,6 +635,8 @@ class Sortie {
     this.enemies=this.enemies.filter(e=>!e.dead);
     for(const b of this.bullets){
       b.age+=dt;
+      if(this.device===2&&p.dash>0&&near(p,b,56)){b.dead=true;this.particle(b.x,b.y,30,0,.22,"#adfaff",3);continue;}
+      if(b.rewind&&b.age>=1.16&&!b.turned){b.turned=true;b.a=pi-b.a;b.v*=1.17;}
       if(b.kind===1&&b.age<1.25){
         let a=atan2(p.y-b.y,p.x-b.x)-b.a;b.a+=clamp(atan2(sin(a),cos(a)),-dt*1.35,dt*1.35);
       }
@@ -631,8 +650,8 @@ class Sortie {
         if(!boat.ifr){boat.ifr=.56;boat.hp-=b.d*this.factor;this.boom(boat.x,boat.y,'#ffc165',5);
           if(boat.hp<=0){this.end(false);return;}}
         b.dead=true;
-      }else if(!b.near&&!p.ifr&&near(p,b,b.r+15)){
-        b.near=true;this.charge(2.6);this.graze++;
+      }else if(!b.near&&!p.ifr&&near(p,b,b.r+(this.cfg.foot?29:15))){
+        b.near=true;this.charge(this.cfg.wind?10.4:2.6);this.graze++;
         if(this.graze%3===1)this.label(p.x+10,p.y+22,'GRAZE','#9afaff',.58);
       }
       if(b.kind===2&&b.age>1.45&&!b.dead){
@@ -648,11 +667,12 @@ class Sortie {
     this.beams=this.beams.filter(b=>b.age<b.life);
     for(const i of this.items){
       i.phase+=dt*3;i.x-=i.v*dt;i.y+=sin(i.phase)*dt*12;
-      if(near(p,i,i.k==='coin'?115:i.k==='pod'?this.cfg.magnet:i.k==='ring'?36:i.k==='wick'?60:63)){i.x+=dt*6*(p.x-i.x);i.y+=dt*6*(p.y-i.y);}
+      const range=i.k==='coin'?115:i.k==='pod'?this.cfg.magnet:i.k==='ring'?(this.cfg.sweep?168:36):i.k==='mail'&&this.cfg.hook?192:63;
+      if(near(p,i,range+(this.device===3&&['mail','pod','ring'].includes(i.k)?65:0))){i.x+=dt*6*(p.x-i.x);i.y+=dt*6*(p.y-i.y);}
       if(!near(p,i,22))continue;
       i.dead=true;
       if(i.k==='coin'){this.credit+=15;this.charge(4);this.label(p.x+11,p.y-9,'+15','#ffde76');}
-      if(i.k==='pod'){this.saved++;this.charge(11);p.shield=min(p.shield+10,this.cfg.shield);this.label(p.x,p.y-18,'RESCUE +1','#89fcff',1);}
+      if(i.k==='pod'){this.saved++;if(this.cfg.medic)p.hp=min(p.hp+24,this.cfg.hp);this.charge(11);p.shield=min(p.shield+10,this.cfg.shield);this.label(p.x,p.y-18,'RESCUE +1','#89fcff',1);}
       if(i.k==='wick'){
         this.torches++;this.charge(22);p.shield=min(this.cfg.shield,p.shield+16);
         this.label(p.x,p.y-18,'LIGHT '+this.torches+'/5','#fffbbc',.95);
@@ -700,6 +720,7 @@ class Sortie {
       }
     }
     drawCrossing(g,this);drawEscort(g,this);
+    for(let enemy of this.enemies)if(enemy.k>=15&&!enemy.boss)raiderFX(g,enemy);
     for(let i of this.items){
       if(i.k==='wick'){
         glow(g,'#ffe067',i.x,i.y,26,.59);
@@ -723,7 +744,7 @@ class Sortie {
     for(let e of this.enemies){
       if(e.boss){paintBoss(g,e,t);continue;}
       g.save();g.translate(round(e.x),round(e.y));
-      if(e.k===5||e.k===11)g.rotate(e.rot);
+      if(e.k===5||e.k===11||e.k===17)g.rotate(e.rot);
       else {
         box(g,'#ff6a61',7,-1,8+sin(t*52)*2,3);box(g,'#fff896',8,0,6);
       }

@@ -11,6 +11,7 @@ def data(name, mime):
     return f"data:{mime};base64,"+b64encode(content).decode("ascii")
 
 html = (root / "index.html").read_text(encoding="utf8")
+html = html.replace('?v=3"', '"')
 html = html.replace("assets/wing.svg", data("wing.svg","image/svg+xml"))
 css = (root / "game.css").read_text(encoding="utf8")
 for name in ("cn.woff2","en.woff2"):
