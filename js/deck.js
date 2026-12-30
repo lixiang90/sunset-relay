@@ -100,6 +100,40 @@ function deduce(i){
   if(puzzles[notepage][3]!==i){notebook(notepage,i);toast('和证词对不上，再读读上面的记录。');return;}
   s.clues[notepage]=true;sfx('cash');persist();notebook();
 }
+// Each glyph shows the projectile pattern. The two banks follow the HUD order.
+const shotPatterns=[
+  'M1 4h6v2H1zM9 3h12v1h2v2h-2v1H9zM1 10h6v2H1zM9 9h12v1h2v2h-2v1H9z',
+  'M2 7h5v2H2zM8 4h5v2H8zM8 10h5v2H8zM15 1h5v2h-5zM18 7h5v2h-5zM15 13h5v2h-5z',
+  'M0 7h14V4h3V2h2v3h2v2h3v2h-3v2h-2v3h-2v-2h-3V9H0zM3 4h8v1H3zM3 11h8v1H3z',
+  'M0 8h5V6h5V3h5V1h6v3h-5v1h-5v3H6v2H0zM8 9h8V7h8v3h-6v1H8zM3 12h7v1h6v-1h6v3H9v-1H3z',
+  'M5 1h7v2h4v2h3v2h2v3h-2v2h-3v2h-4v1H5v-2h4v-2h3V9h2V7h-2V5H9V3H5zM1 7h9v2H1z',
+  'M0 5h5V3h4v2h3V3h8v2h2v6h-2v2h-8v-2H7v2H3v-2H0V9h6V7H0zM14 6v4h5V6z',
+  'M1 9h4V7h4V5h3V3h4v3h-2v1h6V5h4v3h-3v2h-6v2h-5v2H6v-3h3V9H7v2H1z',
+  'M0 7h4V4h3V1h5v3h3v3h4V4h4v3h-2v3h-5v3h-4v2H7v-2H4v-3H0zM6 8l4 4 4-4-4-4z',
+  'M0 5h7V3h4V1h2v2h6v1h2v2h-2v1H7V6H0zM2 11h7V9h12v1h2v2h-2v1h-6v2h-2v-2H9v-1H2z',
+  'M0 7h7V4h3v2h4V3h2v2h3v1h2v1h3v2h-3v1h-2v1h-3v2h-2v-3h-4v2H7V9H0z',
+  'M11 0h2v4h2V2h3v3h-2v2h5v2h-5v2h2v3h-3v-2h-2v4h-2v-4H9v2H6v-3h2V9H3V7h5V5H6V2h3v2h2z',
+  'M9 0h7v2h3v3h2v6h-2v3h-3v2H9v-2H6v-3H4V5h2V2h3zM9 3v2H7v6h2v2h7v-2h2V5h-2V3zM11 6h3v4h-3z'
+];
+function loadoutBank(pilot,aux){
+  const levels=aux?pilot.mounts:chapter===INTRO?issuedGuns:pilot.guns;
+  const chosen=aux?pilot.aux:pilot.equipped,selected=levels[chosen]?chosen:0;
+  const label=aux?'副武器':'主武器';
+  const choices=levels.map((level,i)=>{
+    const [title,description,tint,cost]=aux?[auxTypes[i].name,auxTypes[i].info,auxTypes[i].color]:guns[i];
+    const key=aux?auxTypes[i].key:i+1;
+    const note=level?'LV.'+level:aux?auxHint(i,pilot.passed):'研发 '+cost+' CR';
+    const glyph=level?`<svg class="pattern" aria-hidden="true" viewBox="0 0 24 16"><path fill-rule="evenodd" d="${shotPatterns[aux?guns.length+i:i]}"/></svg>`:icon('lock');
+    return `<button class="weapon-pick ${aux?'auxpick':'gunpick'}" data-cmd="${aux?'prepAux':'prepGun'}:${i}"
+      style="--tint:${tint}" aria-pressed="${i===selected}" ${level?'':'disabled'}
+      title="${title}　·　${level?description:note}" aria-label="${key} ${title}　${note}　${description}">
+      <kbd>${key}</kbd><span>${title}<small>${note}</small></span>${glyph}</button>`;
+  }).join('');
+  return `<section class="weapon-bank ${aux?'secondary':'primary'}" aria-label="${label}">
+    <h3>${label}<span id="${aux?'aux':'gun'}-tip" aria-live="polite">${aux?auxTypes[selected].hint:guns[selected][1]}</span>
+      <small>${aux?'随主炮开火':'<kbd>Q</kbd> 轮换'}</small></h3>
+    <div class="weapon-grid">${choices}</div></section>`;
+}
 function planFlight(){
   const encounters=[...new Set([...waves[chapter].join('')].map(n=>parseInt(n,36)).filter(n=>n>=15))];
   const lead=encounters.length?'本段特殊敌机':'本段基础敌机';

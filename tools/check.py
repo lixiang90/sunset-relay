@@ -52,7 +52,7 @@ with sync_playwright() as pw:
     def state(name):
         assert ev('scene')==name, (name,ev("scene"),errors)
     def snap(name):
-        if os.environ.get('CAPTURE'):
+        if os.environ.get('CAPTURE') and (not os.environ.get('ONLY_SCREENS') or name in os.environ['ONLY_SCREENS'].split(',')):
             p.wait_for_function("!document.querySelector('#toast.on')")
             p.wait_for_timeout(450)
             bounds = ev("()=>{let r=frame.getBoundingClientRect();return [r.x,r.y,scrollX,scrollY,game.scrollLeft,game.scrollTop]}")
@@ -78,21 +78,43 @@ with sync_playwright() as pw:
     select('close')
     assert ev('s.device===0&&practiceDevice===3')
     assert ev("s.mounts.join()==='1,0,0,0'&&$$('.auxpick:disabled').length===3")
+    assert ev("$$('.gunpick:enabled').length===8&&$$('.gunpick[aria-pressed=true]').length===1")
+    select('prepGun:6')
+    assert ev("practiceGun===6&&s.equipped===0&&$('#gun-tip').textContent===guns[6][1]")
+    p.keyboard.press('Numpad8')
+    assert ev("practiceGun===7")
+    p.keyboard.press('q')
+    assert ev("practiceGun===0")
+    p.keyboard.press('3')
+    select('plan')
+    p.keyboard.press('7')
+    assert ev("practiceGun===2")
+    select('device:3')
+    select('close')
+    assert ev("$('.gunpick[aria-pressed=true]').dataset.cmd==='prepGun:2'&&s.equipped===0")
     p.keyboard.press('c')
     assert ev("practiceAux===0")
     select('launch')
     p.keyboard.press('x')
-    assert ev("sortie.aux===0&&$$('.auxgun:disabled').length===3")
+    assert ev("sortie.weapon===2&&sortie.aux===0&&$$('.auxgun:disabled').length===3")
     # Isolated simulator setup, discarded at new game.
     ev("()=>{s.passed=8;s.mounts.fill(1);brief(4,true)}")
     select('prepAux:2')
     assert ev('practiceAux===2&&s.aux===0')
     p.keyboard.press('v')
     assert ev('practiceAux===3&&s.aux===0')
+    select('settings')
+    select('opt:auto')
+    p.keyboard.press('Escape')
+    assert ev("$('.fire-mode').innerText.includes('J')&&practiceGun===2&&practiceAux===3")
+    select('settings')
+    select('opt:auto')
+    p.keyboard.press('Escape')
+    assert ev("$('.fire-mode').innerText.includes('自动开火')")
     snap('loadout')
-    select('launch')
+    p.keyboard.press('Enter')
     state('fight')
-    assert ev('sortie.aux===3')
+    assert ev('sortie.weapon===2&&sortie.aux===3&&s.equipped===0&&s.aux===0')
     for key,axis,sign in [('ArrowUp','y',-1),('ArrowDown','y',1),('ArrowRight','x',1),('ArrowLeft','x',-1),
                           ('s','y',1),('w','y',-1),('d','x',1),('a','x',-1)]:
         ev('()=>{Object.assign(sortie.p,{x:135,y:172,vx:0,vy:0})}')
@@ -158,12 +180,22 @@ with sync_playwright() as pw:
     state('brief')
     p.keyboard.press('x')
     assert ev("s.aux===0&&$$('.auxpick:disabled').length===3")
+    assert ev("$$('.gunpick:disabled').length===6&&$$('.gunpick').length===8&&$$('.auxpick').length===4")
     snap('issue-loadout')
+    select('prepGun:1')
+    p.keyboard.press('8')
+    assert ev("s.equipped===1&&$('.gunpick[aria-pressed=true]').dataset.cmd==='prepGun:1'")
+    p.keyboard.press('q')
+    assert ev("s.equipped===0")
+    p.keyboard.press('2')
+    assert ev("navButton.dataset.cmd==='launch'")
     p.reload()
     select('continue')
-    assert ev("scene==='brief'&&s.aux===0")
+    assert ev("scene==='brief'&&s.aux===0&&s.equipped===1&&$('.gunpick[aria-pressed=true]').dataset.cmd==='prepGun:1'")
     select('launch')
     state('fight')
+    assert ev('sortie.weapon===1')
+    p.keyboard.press('1')
     p.keyboard.press('6')
     p.keyboard.press('v')
     assert ev("sortie.aux===0&&sortie.weapon===0&&sortie.cfg.levels.filter(Boolean).length===2")
@@ -463,6 +495,21 @@ with sync_playwright() as pw:
             action('skip')
         state('brief')
         ev('draw(0)')
+        if chapter==0:
+            p.keyboard.press('1')
+            snap('brief')
+            select('prepGun:1')
+            assert ev("s.equipped===1&&s.aux===0")
+            p.keyboard.press('q')
+            assert ev('s.equipped===0')
+        if chapter==2:
+            select('prepGun:1')
+            p.keyboard.press('z')
+            assert ev('s.equipped===1&&s.aux===0')
+            p.keyboard.press('x')
+            p.keyboard.press('1')
+            assert ev('s.equipped===0&&s.aux===1')
+            assert ev("navButton.dataset.cmd==='launch'")
         if chapter==29:
             select('plan')
             select('device:3')
@@ -646,7 +693,15 @@ with sync_playwright() as pw:
       const before=JSON.stringify(s);
       if(traffic.length!==routes.length)fails.push('incomplete area brief');
       for(let i=0;i<routes.length;i++){
-        brief(i);planFlight();
+        brief(i);
+        const box=$('.launch').getBoundingClientRect();
+        if(box.bottom>innerHeight||['.intel','.escort-hint'].some(sel=>$(sel)?.getBoundingClientRect().bottom>box.top))fails.push(['overlap',i]);
+        for(let k of ['.primary','.secondary']){
+          if($$(k+' [aria-pressed=true]').length!==1)fails.push(['selection',i,k]);
+          if($(k+' h3').scrollWidth>$(k+' h3').clientWidth)fails.push(['description',i,k]);
+        }
+        if($$('.weapon-pick').some(el=>el.scrollWidth>el.clientWidth||el.scrollHeight>el.clientHeight))fails.push(['overflow',i]);
+        planFlight();
         const el=$('.window'),message=$('.contact').textContent;
         if(el.scrollHeight>el.clientHeight+1||message!==traffic[i][1])fails.push(['brief',i,el.scrollHeight]);
         closeOverlay();
@@ -784,10 +839,16 @@ with sync_playwright() as pw:
     mobile.locator('[data-cmd="cut"]').tap()
     mobile.locator('[data-cmd="skip"]').tap()
     assert mobile.evaluate("s.lvl===8&&s.money===1007&&s.guns.length===8&&s.passed===0&&s.intro")
+    assert mobile.evaluate("$$('.gunpick:disabled').length===6&&$('.move-touch').offsetWidth>0")
+    mobile.locator('[data-cmd="prepGun:1"]').tap()
     mobile.locator('[data-cmd="launch"]').tap()
-    assert mobile.evaluate("scene==='fight'&&sortie.intro")
+    assert mobile.evaluate("scene==='fight'&&sortie.intro&&sortie.weapon===1")
     assert mobile.evaluate("$$('.auxgun:disabled').length===3")
-    mobile.evaluate("()=>{s.intro=false;s.passed=8;s.mounts.fill(1);brief(4,true);launch()}")
+    mobile.evaluate("()=>{s.intro=false;s.passed=8;s.mounts.fill(1);brief(4,true)}")
+    mobile.locator('[data-cmd="prepGun:7"]').tap()
+    mobile.locator('[data-cmd="prepAux:3"]').tap()
+    mobile.locator('[data-cmd="launch"]').tap()
+    assert mobile.evaluate("sortie.weapon===7&&sortie.aux===3&&s.equipped===1&&s.aux===0")
     for i in [2,3,0,1]:
         mobile.locator(f'[data-cmd="aux:{i}"]').tap()
         assert mobile.evaluate('sortie.aux')==i

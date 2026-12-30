@@ -179,12 +179,41 @@ button:active:not(:disabled){translate:0 2px}
 .intel h2{margin:4px 0 9px}
 .intel p{line-height:1.42;margin-bottom:10px;font-size:22px}
 .intel .sub{font-size:19px}
-.launch{position:absolute;left:58px;bottom:45px;width:1164px;padding:25px 34px 23px}
-.lesson,.launchrow{display:flex;align-items:center;gap:22px}
-.lesson{justify-content:space-between;border-bottom:2px solid #39395e;padding:0 25px 20px;margin-bottom:20px}
-.lesson span{display:flex;align-items:center;gap:15px;font-size:22px}
-.lesson kbd{min-width:50px;padding:5px 10px;color:var(--gold);font-size:21px}
-.launchrow .sub{margin-right:auto;font-size:21px}
+.launch{position:absolute;left:58px;bottom:25px;width:1164px;padding:13px 22px 14px}
+.weapon-banks{display:grid;grid-template-columns:2fr 1fr;gap:32px}
+.weapon-bank{min-width:0;position:relative}
+.weapon-bank.secondary:before{content:"";position:absolute;left:-17px;top:4px;bottom:0;width:2px;background:#444866}
+.weapon-bank h3{display:flex;align-items:center;gap:15px;color:var(--gold);font-size:23px;line-height:30px;margin:0 2px 8px}
+.weapon-bank h3 span{font-size:18px;color:#e1deee;border-left:2px solid #676482;padding-left:14px;line-height:21px;white-space:nowrap}
+.weapon-bank h3 small{margin-left:auto;font-size:17px;color:#bdbcd8}
+.weapon-bank kbd,.lesson kbd{letter-spacing:0;font-size:18px;line-height:23px;box-shadow:none;color:var(--gold);border-color:#706d8d}
+.weapon-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.secondary .weapon-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.weapon-pick{position:relative;clip-path:var(--cut);background:#222744;box-shadow:inset 0 0 0 2px #494e77;text-align:left;height:56px;padding-left:12px;gap:11px;justify-content:flex-start}
+.weapon-pick span{font-size:21px;line-height:24px}
+.weapon-pick small{display:block;color:#c4c7e8;font-size:16px;line-height:18px}
+.weapon-pick kbd{font-size:22px;line-height:30px;width:30px;background:#111630;color:var(--tint);border:none}
+.weapon-pick svg{position:absolute;right:13px;width:17px;height:17px;color:#9696ba}
+.weapon-pick .pattern{color:var(--tint);width:36px;height:24px}
+.weapon-pick[aria-pressed=true]{color:var(--tint);box-shadow:inset 0 0 0 2px var(--tint),inset 6px 0 var(--tint);background:linear-gradient(100deg,#323558,#222845)}
+.weapon-pick[aria-pressed=true] kbd{background:var(--tint);color:var(--ink)}
+.weapon-pick[aria-pressed=true] small{color:var(--paper)}
+.weapon-pick.hot:enabled{background-color:#464264;outline:2px solid var(--paper);outline-offset:-3px}
+.weapon-pick:focus-visible:not(.hot){outline:1px dotted var(--weak);outline-offset:-4px}
+.weapon-pick:disabled{color:#adafce;opacity:1;background:#141730ba;box-shadow:inset 0 0 0 2px #343858}
+.weapon-pick:disabled kbd{background:#2c3052;color:#a0a2c0}
+.weapon-pick:disabled small{color:#9396b9}
+.auxpick:disabled small{color:#e2bc84}
+.weapon-pick:disabled svg{top:9px}
+.launchrow{display:flex;align-items:center;gap:16px;border-top:2px solid #424660;padding-top:11px;margin-top:14px}
+.lesson{flex:1;display:flex;align-items:center;justify-content:space-between;margin-right:8px}
+.lesson span{display:flex;align-items:center;gap:8px;font-size:19px}
+.lesson .move-touch{display:none}
+.fire-mode{color:#b8c4e5}
+@media(pointer:coarse){
+  .lesson .move-keys,.primary h3 small{display:none}
+  .lesson .move-touch{display:flex;font-size:20px}
+}
 
 /* In flight */
 .tophud,.hud{position:absolute;left:0;right:0;display:flex;align-items:center;background:#0a0c24ee}
@@ -443,19 +472,6 @@ button:active:not(:disabled){translate:0 2px}
 .log-tabs .btn{padding:0 8px}
 
 /* The two banks occupy the same height as the original flight instruments. */
-.launch{padding:16px 28px;bottom:29px}
-.lesson{padding:9px 5px;gap:10px;border-top:2px solid #39395e;margin-bottom:12px}
-.lesson span{font-size:20px;gap:10px}
-.lesson kbd{font-size:19px;padding:3px 9px}
-.mounts{display:grid;grid-template-columns:142px repeat(4,1fr);align-items:center;gap:10px}
-.mounts>div{color:var(--gold);font-size:24px}
-.mounts small{display:block;color:#cbc6df;font-size:17px}
-.auxpick{clip-path:var(--cut);background:#202441;box-shadow:inset 0 0 0 2px #484e73;text-align:left;font-size:22px;height:68px;gap:20px}
-.auxpick span{min-width:124px}
-.auxpick kbd{font-size:24px;line-height:32px;width:33px;color:var(--ink);background:var(--tint);border:0}
-.auxpick[aria-pressed=true]{color:var(--tint);box-shadow:inset 0 0 0 2px var(--tint),inset 6px 0 var(--tint);background:#323358}
-.auxpick.hot,.auxpick:hover{background:#4d4260}
-#aux-tip{color:#f4dba5;line-height:40px;font-size:19px}
 .aux-pause{font-size:19px;color:#d2d1ea;margin-bottom:15px}
 .aux-pause b{display:block;color:var(--tint);margin-bottom:6px}
 .manual>div{min-height:39px}
@@ -477,9 +493,6 @@ button:active:not(:disabled){translate:0 2px}
 .labtab.hot,.labtab:hover{outline:2px solid #fff1b3;outline-offset:1px}
 .mountlock{display:flex;align-items:center;gap:10px;color:#afaeca;font-size:18px}
 .mountinfo p{font-size:19px;line-height:1.35;color:#cbcaea}
-.auxpick:disabled{opacity:.71;background:#141731;color:#bebdd8;cursor:default}
-.auxpick:disabled kbd{background:#777895}
-.auxpick:disabled small{color:#ffdb96}
 .auxgun:disabled{opacity:.55;cursor:default;background:#171936}
 .auxgun svg,.mountlock svg{font-size:16px}
 .blueprint{font-size:20px;color:var(--gold);background:#302a43;padding:5px 14px;border-left:4px solid var(--gold);margin-top:8px}

@@ -10,6 +10,14 @@ const guns=[
  ['电弧枪','命中后跳跃，连锁攻击周围三架敌机。','#8fb8ff',1450],
  ['潮汐翼','双轨波动弹，发射时抵消近身敌弹。','#f7a2cf',1850]
 ];
+const issuedGuns=[1,1,0,0,0,0,0,0];
+function nextGun(levels,current){
+  for(let step=1;step<=levels.length;step++){
+    const n=(current+step)%levels.length;
+    if(levels[n])return n;
+  }
+  return 0;
+}
 const abilities=[
  ['射击','全武器伤害 +8%'],['直觉','暴击率 +4%'],['机动','航速 +5% · 冲刺冷却 −0.12 秒'],['共鸣','过载充能效率 +15%']
 ];
@@ -272,7 +280,7 @@ class Sortie {
       this.carrier={x:49,y:193,hp,max:hp,ifr:0};
     }
     outfit(this,s);
-    if(this.intro)Object.assign(this.cfg,{levels:[1,1,0,0,0,0,0,0],pods:0,start:100});
+    if(this.intro)Object.assign(this.cfg,{levels:issuedGuns.slice(),pods:0,start:100});
     if(index===13&&s.route[13]===1)this.cfg.pods+=2;
     if(index===15&&s.route[15]===0)this.factor*=.64;
     if(index===FINAL){if(s.route[29]===0)this.cfg.start=100;else if(s.route[29]===1)this.cfg.shield+=40;}
@@ -283,7 +291,8 @@ class Sortie {
     this.aux=this.mounts[s.aux]?s.aux:0;this.auxWait=0;this.auxSpan=1;this.pulses=[];
     this.guide=index===0&&!sim;this.promise=s.promise;this.lamp=null;
     this.airman=index===7?null:s.airman;this.lark=null;
-    this.weapon=this.intro?0:s.equipped;this.shots=[];this.enemies=[];this.bullets=[];this.effects=[];this.beams=[];this.items=[];this.labels=[];
+    this.weapon=this.cfg.levels[s.equipped]?s.equipped:0;
+    this.shots=[];this.enemies=[];this.bullets=[];this.effects=[];this.beams=[];this.items=[];this.labels=[];
     this.kills=this.spawned=this.points=this.graze=this.combo=this.maxCombo=this.comboTime=this.shake=this.flash=0;
     this.mail=this.hits=this.credit=0;this.done='';this.delay=0;this.acc=0;this.drag=null;this.rad=null;this.paused=false;
     this.total=waves[index].join('').length;
@@ -314,7 +323,7 @@ class Sortie {
   }
   switchGun(num=-1){
     if(this.done||this.paused)return;
-    if(num<0){num=(this.weapon+1)%guns.length;while(!this.cfg.levels[num])num=(num+1)%guns.length;}
+    if(num<0)num=nextGun(this.cfg.levels,this.weapon);
     if(!this.cfg.levels[num]){toast(this.intro?'邮航局只配发脉冲炮和扇形弹':'这种武器需要先在研发室解锁');return;}
     this.weapon=num;sfx('move');
   }
