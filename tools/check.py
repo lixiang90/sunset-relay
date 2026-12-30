@@ -88,15 +88,29 @@ with sync_playwright() as pw:
     state('sim')
     select('title')
     select('new')
+    state('film')
+    assert ev("reels.length===8&&$('.cine-captions').innerText.includes('我叫陆遥')")
+    p.keyboard.press('Space')
+    p.keyboard.press('ArrowRight')
+    assert ev("reel.paused&&reel.index===1")
+    select('seek:2')
+    assert ev("reel.paused&&s.dlg.page===2")
+    ev('()=>{reel.at=22.5;draw(0)}')
+    snap('overture')
+    p.reload()
+    select('continue')
+    assert ev("scene==='film'&&reel.index===2&&!reel.paused")
+    select('cut')
     state('story')
     assert ev('record.kind')=='opening'
+    assert ev("transcript[5].text.includes('我叫陆遥')&&speaker(transcript[6])==='邮局柜员'&&speaker(transcript[11])==='陆晴'&&speaker(transcript[26])==='港口警备队'")
     p.keyboard.press('v')
     assert ev('hiddenUI')
     p.mouse.click(300,200)
     assert not ev('hiddenUI')
-    ev('()=>{record.page=16;showLine();lineFull=true;draw(0)}')
+    ev('()=>{record.page=24;showLine();lineFull=true;draw(0)}')
     snap('story')
-    ev('()=>{record.page=9;showLine();lineFull=true;draw(0)}')
+    ev('()=>{record.page=17;showLine();lineFull=true;draw(0)}')
     snap('umbrella')
     select('skip')
     state('brief')
@@ -106,8 +120,45 @@ with sync_playwright() as pw:
     assert start[0]=='lost',start
     state('story')
     assert ev('record.kind')=='wreck'
-    select('skip')
+    assert ev("transcript.some(r=>r.text.includes('我叫陆遥'))")
+    assert ev("transcript.some(r=>r.text.includes('六月雪'))&&replies[5].includes('六月雪')")
+    ev('()=>{record.page=transcript.length-1;showLine();lineFull=true;draw(0)}')
+    assert ev('currentLine.pass')
+    snap('pass')
+    select('next')
+    state('board')
+    assert p.locator('[data-cmd="meet:3"]').is_disabled()
+    snap('boarding')
+    for who,answer in [(2,1),(1,0),(3,1)]:
+        select('meet:'+str(who))
+        state('story')
+        select('skip')
+        assert ev("currentLine.options.length===2")
+        select('choice:'+str(answer))
+        if who==2:
+            p.reload()
+            select('continue')
+            assert ev("record.kind==='meet'&&record.answer===1&&currentLine.id===0")
+        select('skip')
+        state('board')
+    assert ev("s.night.join(',')===',0,1,1'&&s.intro&&!s.passed&&!s.bond.some(Boolean)")
+    select('boardEnd')
     state('hub')
+    action('archive')
+    select('tour')
+    select('rescueLog')
+    select('skip')
+    state('board')
+    select('meet:1')
+    ev('()=>{record.page=transcript.findIndex(r=>r.options);showLine()}')
+    select('choice:1')
+    select('skip')
+    assert ev("tour&&s.night[1]===0&&s.dlg===null")
+    select('archive')
+    select('movie')
+    ev('()=>{reel.at=filmLength-.01;draw(.04)}')
+    state('archive')
+    action('hub')
     select('menu')
     select('slots')
     select('backup:0')
@@ -132,7 +183,11 @@ with sync_playwright() as pw:
         assert ev("!/(第二幕|第三幕|越过暗面|第零封信|第 29 章|背光锚地|影子河|\\/ 30|岑野|白鸦)/.test(screenEl.innerText)"),ui
     action('hub')
     snap('map')
-    print('Intro, controls and slots OK',start,flush=True)
+    assert ev("""()=>[[2,5],[3,8],[1,24]].every(([id,i])=>{
+        const lines=pick=>{const v=fresh();v.night[id]=pick;return JSON.stringify(chapterRows({kind:'post',i},v))};
+        return new Set([null,0,1].map(lines)).size===3;
+    })""")
+    print('Film, introductions, all first-night branches, controls and slots OK',start,flush=True)
     # use the most accessible difficulty for this progression test
     ev('()=>{prefs.difficulty=0;prefs.text=3;write(PREF,prefs)}')
     assert ev("schedule.every((v,i)=>v.length===tableTalk[i].length)&&mailbag.length===STAGES")
@@ -457,7 +512,7 @@ with sync_playwright() as pw:
     # Use the old field set for both an in-progress automatic save and a completed slot.
     ev("""()=>{
       let old=JSON.parse(JSON.stringify(s));
-      for(let k of ['arc','clues','stats','device','echoes','swap','cover'])delete old[k];
+      for(let k of ['arc','clues','stats','device','echoes','swap','cover','night'])delete old[k];
       const mid={...old,passed:10,dlg:{kind:'post',i:9,page:3}};
       write(SAVE,mid);write(SAVE+'.manual',[{date:'V2.0',state:old},null,null]);
     }""")
@@ -471,6 +526,13 @@ with sync_playwright() as pw:
     select('loadSlot:0')
     assert ev("endAccess(s).slice(0,8).every(Boolean)&&!endAccess(s)[12]&&s.passed===30&&s.bond[1]>0&&s.guns[0]===7")
     print('V2.0 migration, completed and mid-conversation, OK',flush=True)
+    ev("""()=>{
+      const old=fresh();delete old.night;old.dlg={kind:'opening',i:INTRO,page:16};write(SAVE,old);
+    }""")
+    p.reload()
+    select('continue')
+    assert ev("record.page===24&&currentLine.text.includes('照片')&&s.night.length===4")
+    print('V3.0 opening save migration OK',flush=True)
     p.close()
     mobile=browser.new_page(viewport={"width":390,"height":844},has_touch=True,is_mobile=True)
     use(mobile)
@@ -478,6 +540,8 @@ with sync_playwright() as pw:
     mobile.reload()
     mobile.locator('[data-cmd="new"]').tap()
     mobile.locator('[data-cmd="inherit"]').tap()
+    mobile.locator('[data-cmd="reelNext"]').tap()
+    mobile.locator('[data-cmd="cut"]').tap()
     mobile.locator('[data-cmd="skip"]').tap()
     assert mobile.evaluate("s.lvl===8&&s.money===1007&&s.guns.length===8&&s.passed===0&&s.intro")
     mobile.locator('[data-cmd="launch"]').tap()

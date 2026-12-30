@@ -393,3 +393,41 @@ button:active:not(:disabled){translate:0 2px}
 .stamp-foot{display:flex;gap:32px;padding-top:14px;border-top:1px solid var(--edge);margin:16px 0;color:var(--blue);font-size:20px}
 .relic{width:122px;image-rendering:pixelated;position:absolute;top:7px;right:32px;transform:rotate(6deg)}
 .shelf .btn{min-width:0}
+/* Opening reel */
+.cine{position:absolute;inset:0;overflow:hidden}
+.cine-location{position:absolute;left:50px;top:43px;display:flex;align-items:center;gap:15px;color:#ffe6a4;font-size:23px;letter-spacing:5px;text-shadow:1px 2px #12132b,0 0 12px #090821}
+.cine-location i{width:11px;height:11px;transform:rotate(45deg);background:var(--gold);box-shadow:0 0 13px #ff9965}
+.cine-captions{position:absolute;bottom:133px;left:0;right:0;display:flex;align-items:center;flex-direction:column;gap:8px;letter-spacing:1px;font-size:33px;line-height:1.43;color:#fff7dc;text-shadow:0 3px #11112a,0 1px 9px #05051e,1px -1px 4px #0c0d2a}
+.cine-captions span{white-space:nowrap}
+.film-foot{position:absolute;bottom:20px;left:45px;right:45px;height:56px;display:flex;gap:25px;align-items:center;color:#d3d2eb;font-size:21px}
+.film-foot>button{min-height:52px}
+.film-foot .square{box-shadow:none;background:transparent}
+.film-foot button:hover{color:var(--gold)}
+.film-foot .square:hover{background:transparent}
+.film-foot button[data-cmd=cut]{color:#ffda8a}
+.film-rail{flex:1;display:flex;gap:5px}
+.film-rail button{height:42px;flex:1;align-items:center}
+.film-rail button:after{height:4px;width:100%;content:"";background:linear-gradient(to right,var(--gold) var(--read),#545574 var(--read))}
+.film-rail button:hover:after{height:8px;background:#ffeea9}
+#runtime{color:var(--weak);min-width:63px}
+.portcall{position:absolute;width:286px;top:163px;z-index:1}
+.port1{right:75px}
+.port2{left:75px}
+.port3{left:497px;top:109px}
+.visitPort{display:flex;width:100%;justify-content:flex-start;text-align:left;gap:14px;padding:12px 17px 12px 12px;background:#0c102af5;border:2px solid #615575;box-shadow:inset 0 -4px #2b264c,0 5px 0 #151230;clip-path:var(--cut)}
+.visitPort:disabled{opacity:.87;color:#c6bdd2}
+.visitPort.hot,.visitPort:hover:enabled{border-color:var(--gold);box-shadow:inset 5px 0 var(--gold),inset 0 -4px #533756;background:#25213cf7}
+.portface{height:86px;width:80px;display:grid;place-items:center;background:#343058;border:2px solid var(--tone);overflow:hidden}
+.visitPort small,.visitPort b,.visitPort em{display:block;font-weight:400}
+.visitPort small{font-size:18px;color:var(--tone)}
+.visitPort b{font-size:28px;line-height:37px}
+.visitPort em{font-style:normal;color:var(--gold);font-size:18px;display:flex;gap:8px;align-items:center}
+.portcall i{display:block;width:2px;background:var(--tone);margin:auto;height:84px;position:relative}
+.portcall i:after{content:"";position:absolute;left:-5px;bottom:-6px;transform:rotate(45deg);width:12px;height:12px;background:var(--tone);box-shadow:0 0 0 3px #261739,0 0 12px var(--tone)}
+.port3 i{height:55px}
+.port1 i{height:67px}
+.night-panel{position:absolute;left:55px;right:55px;bottom:45px;height:140px;padding:22px 30px;display:flex;align-items:center;justify-content:space-between;gap:22px}
+.night-panel h2{font-size:31px;color:var(--gold)}
+.night-panel small{font-size:21px;color:var(--weak)}
+.night-panel p{font-size:23px;margin-top:10px}
+.log-tabs .btn{padding:0 8px}

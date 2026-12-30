@@ -5,12 +5,19 @@ let storageOK=true;
 function read(k,d){try{return JSON.parse(localStorage.getItem(k))??d;}catch{storageOK=false;return d;}}
 function write(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{if(storageOK)toast('浏览器未允许存档，进度仅在本次运行保留');storageOK=false;}}
 function fresh(){
-  return {echoes:{},arc:Array.from({length:8},()=>({step:0,picks:[null,null],last:-1,win:false,bonus:false})),swap:-1,cover:0,device:0,
+  return {night:[null,null,null,null],echoes:{},arc:Array.from({length:8},()=>({step:0,picks:[null,null],last:-1,win:false,bonus:false})),swap:-1,cover:0,device:0,
     clues:Array(7).fill(false),stats:{chain:0,beacons:0,escorts:0,graze:0},passed:0,intro:true,ready:false,lvl:1,xp:0,pt:2,money:320,parts:[0,0,0,0],skills:[0,0,0,0],guns:[1,1,0,0,0,0,0,0],
     equipped:0,bond:Array(8).fill(0),route:[],stamps:Array(STAGES).fill(false),rescues:Array(STAGES+1).fill(0),talks:Array(8).fill(0),stars:[],losses:0,dlg:null,last:null,ending:null};
 }
 function upgradeSave(data){
-  if(!data||data.arc)return data;
+  if(!data)return data;
+  if(!data.night){
+    data.night=[null,null,null,null];
+    // Keep old saves on the equivalent line after expanding the prologue.
+    if(data.dlg?.kind==='opening')data.dlg.page=[0,1,2,3,4,5,10,11,15,17,18,19,20,21,22,23,24,25,26,27,28][data.dlg.page]??0;
+    if(data.dlg?.kind==='wreck')data.dlg.page=min(data.dlg.page,9);
+  }
+  if(data.arc)return data;
   const state={...fresh(),...data};
   if(state.dlg?.kind==='post')state.dlg.plain=true;
   if(state.passed===STAGES)state.inherited=oldEndAccess(state);
@@ -88,7 +95,7 @@ function toScene(name,html,cursor=0,effect=true){
   if(changed&&effect)fade();
   if(scene!=='fight')sortie=null;
   hiddenUI=false;screenEl.classList.remove('invisible');
-  const quiet=scene==='title'||scene==='archive'||scene==='ending'||scene==='story'&&(record.kind==='opening'||record.kind==='wreck'||chapter===FINAL);
+  const quiet=scene==='film'||scene==='title'||scene==='archive'||scene==='ending'||scene==='story'&&(record.kind==='opening'||record.kind==='wreck'||chapter===FINAL);
   audioBus.track(quiet?'knock':scene==='fight'?(actOf(chapter)===0?'flight':'night'):'cafe');
   initFocus(cursor);
 }
@@ -112,7 +119,7 @@ function title(){
       ${list.map(row=>btn(...row,'')).join('')}${icon('play','cursor')}
     </nav>
     <div class="keyhint"><kbd>↑</kbd><kbd>↓</kbd> 选择 <kbd>ENTER</kbd> 确认</div>
-    <div class="ver">SUNSET RELAY &nbsp; / &nbsp; 第零封信 &nbsp; V3.0</div>`);
+    <div class="ver">SUNSET RELAY &nbsp; / &nbsp; 第零封信 &nbsp; V3.1</div>`);
 }
 function settings(){
   const entry=(key,txt,body)=>`<div class="option"><span>${txt}</span>${btn('opt:'+key,body,'','opt')}</div>`;
@@ -148,10 +155,12 @@ function newGame(inherit=false){
     for(let key of ['money','pt','lvl','xp','equipped','parts','skills'])s[key]=structuredClone(legacy[key]);
     s.guns.splice(0,4,...legacy.guns.slice(0,4));
   }
-  s.dlg={kind:'opening',i:INTRO,page:0};persist();begin(s.dlg);
+  film();
 }
 function resume(){
   sim=false;
+  if(s.dlg?.kind==='film')return film(s.dlg.page*barSeconds);
+  if(s.dlg?.kind==='board')return board();
   if(s.dlg)begin(s.dlg);
   else if(s.intro)brief(INTRO);
   else if(s.last)result(s.last);
@@ -159,7 +168,7 @@ function resume(){
   else hub();
 }
 function showSlots(){
-  const allowSave=!!savegame&&!sim&&!record?.replay&&scene!=='archive';
+  const allowSave=!!savegame&&!(scene==='board'&&tour)&&!sim&&!record?.replay&&scene!=='archive';
   overlay('slots',`<h2>${icon('save')} 手动存档 ${square('close','cross','关闭')}</h2>
    <p class="sub">手动存档独立于自动进度，开始新旅程时也会保留。</p>
    ${slots.map((data,i)=>{
@@ -177,7 +186,9 @@ function storeSlot(i){
   write(SAVE+'.manual',slots);showSlots();toast('已保存到位置 '+pad(i+1));
 }
 function toggleSound(){
-  prefs.mute=!prefs.mute;write(PREF,prefs);audioBus.sync();
+  prefs.mute=!prefs.mute;write(PREF,prefs);
+  if(reel&&!prefs.mute)audioBus.position('knock',reel.at);
+  audioBus.sync();
   $$('[data-cmd="sound"]').forEach(el=>{
     el.innerHTML=icon(prefs.mute?'mute':'sound');el.title=prefs.mute?'打开声音':'静音';el.setAttribute('aria-label',el.title);
   });
@@ -211,6 +222,7 @@ function begin(d,replay=false){
   chapter=d.i;showLine();
 }
 function speaker(row){
+  if(row.source)return row.source;
   return row.id===-3?'回声':row.id===-1?'航行日志':row.id===-2?'未知频道':crew[row.id].name;
 }
 function showLine(){
@@ -224,26 +236,27 @@ function showLine(){
   partner=prev.find(r=>r.id>0)?.id||transcript.find(r=>r.id>0)?.id||1;
   leftFace=prev.find(r=>r.id===0)?.face||'';
   rightFace=prev.find(r=>r.id===partner)?.face||'';
-  if(row.text==='咚。'||row.stamp)sfx('knock');
+  if(row.text==='咚。'||row.stamp||row.pass)sfx('knock');
   if(d.kind==='opening'&&d.page===0||d.i===FINAL&&row.text.startsWith('四十秒的底噪'))sfx('pair');
-  let chapterName=d.kind==='reply'?endNames[d.end]:d.kind==='wreck'?'捞上来的人':personal?strands[d.who].titles[d.i]:isSide?tableTalk[d.who][d.i][0]:charts[d.i][1];
-  const tag=d.kind==='reply'?'投递完成':personal?strands[d.who].room:isSide?'白帆号 · 舰内餐厅':places[d.i];
+  const meetHere=d.kind==='meet',canChoose=!d.replay||meetHere;
+  let chapterName=meetHere?introductions[d.who].title:d.kind==='opening'?'迟到的信':d.kind==='reply'?endNames[d.end]:d.kind==='wreck'?'捞上来的人':personal?strands[d.who].titles[d.i]:isSide?tableTalk[d.who][d.i][0]:charts[d.i][1];
+  const tag=meetHere?introductions[d.who].place:d.kind==='opening'?(d.page<17?'霞湾邮局':'邮局天台'):d.kind==='wreck'?(d.page<6?'旧港防波堤':'白帆号'):d.kind==='reply'?'投递完成':personal?strands[d.who].room:isSide?'白帆号 · 舰内餐厅':places[d.i];
   let options='';
-  if(row.options&&!d.replay){
+  if(row.options&&canChoose){
     const start=row.final?finalPage*4:0;
     const page=row.final?'<div class="choice-pages">'+[0,1,2,3].map(n=>btn('endPage:'+n,'第 '+(n+1)+' 组','','btn '+(n===finalPage?'on':''))).join('')+'</div>':'';
     options='<div class="answers '+(row.final?'four':'')+'">'+row.options.slice(start,start+4).map(([text,desc,id,a,lock],i)=>btn('choice:'+(i+start),
     '<span>'+text+'</span><em>'+desc+'</em>',lock?'lock':'play','answer',lock)).join('')+page+'</div>';
   }
   toScene('story',`
-    <div class="storyTop"><span class="kicker">${d.kind==='reply'?'尾声':personal?'同伴手记':isSide?'餐后时光':(d.replay?'回放  ':'')+ (d.i===INTRO?'序章':'第 '+numberOf(d.i)+' 章')}　</span>${chapterName}<small>${icon('pin')}${tag}</small></div>
+    <div class="storyTop"><span class="kicker">${meetHere?'登舰之夜':d.kind==='reply'?'尾声':personal?'同伴手记':isSide?'餐后时光':(d.replay?'回放  ':'')+ (d.i===INTRO?'序章':'第 '+numberOf(d.i)+' 章')}　</span>${chapterName}<small>${icon('pin')}${tag}</small></div>
     <div class="storytools">${btn('hide','隐藏','','minor',false,'V 隐藏界面，点击或按键恢复')}${btn('history','回顾','book','minor')}${btn('autoRead',autoRead?'自动中':'自动','play','minor '+(autoRead?'accent':''))}
       ${btn('skip',d.replay?'结束':'跳过','skip','minor')}${square('menu','menu','菜单')}</div>
     ${options}
     <div class="speech panel" data-next="1" style="--tone:${guest?.tone||'#ffcf78'}">
-      <div class="nameplate">${speaker(row)}<small>${guest?.role|| (who===-2?'SIGNAL':'白帆号')}</small></div>
+      <div class="nameplate">${speaker(row)}<small>${guest?.role||row.role||(who===-2?'SIGNAL':'白帆号')}</small></div>
       <p id="words" aria-live="polite"></p>
-      <span class="speech-count">${d.kind==='post'&&isBreak(d.i)?'归航记录　'+pad(d.page+1):pad(d.page+1)+' / '+pad(transcript.length+Number(d.kind==='pre'&&forks[d.i]!=null&&s.route[d.i]==null||personal&&d.i%2===0&&s.arc[d.who].picks[d.i/2]==null))}</span>
+      <span class="speech-count">${d.kind==='post'&&isBreak(d.i)?'归航记录　'+pad(d.page+1):meetHere&&d.answer==null?'初次见面　'+pad(d.page+1):pad(d.page+1)+' / '+pad(transcript.length+Number(d.kind==='pre'&&forks[d.i]!=null&&s.route[d.i]==null||personal&&d.i%2===0&&s.arc[d.who].picks[d.i/2]==null))}</span>
       ${options?'<span class="nextline">请选择回应</span>':btn('next',row.button||'继续','play','nextline minor')}
     </div>`);
   if(options)lineFull=true;
@@ -264,12 +277,12 @@ function updateLine(){
   if(n===str.length){
     lineFull=true;
     if(!readyAt)readyAt=time+1.5+str.length*.043;
-    if(autoRead&&time>readyAt&&(!currentLine.options||record.replay))nextLine();
+    if(autoRead&&time>readyAt&&(!currentLine.options||record.replay&&record.kind!=='meet'))nextLine();
   }
 }
 function nextLine(){
   if(!lineFull){lineFull=true;return;}
-  if(currentLine.options&&!record.replay)return;
+  if(currentLine.options&&(!record.replay||record.kind==='meet'))return;
   record.page++;showLine();
 }
 function choose(i){
@@ -279,7 +292,9 @@ function choose(i){
     if(!book.ends.includes(i))book.ends.push(i);
     begin({kind:'reply',i:FINAL,page:0,end:i,lead:book.tails[i]});return;
   }
-  if(d.kind==='thread'){
+  if(d.kind==='meet'){
+    d.answer=i;
+  }else if(d.kind==='thread'){
     const a=s.arc[d.who],k=d.i/2;
     if(a.picks[k]==null){
       a.picks[k]=i;s.bond[d.who]+=1+Number(k===0&&i===wishes[d.who]);toast(choice[1]);sfx('cash');
@@ -298,6 +313,14 @@ function skip(){
 }
 function finishScene(){
   const d=record;autoRead=false;
+  if(d.kind==='meet'){
+    if(!d.replay)s.night[d.who]=d.answer;
+    return board(d.tour);
+  }
+  if(d.kind==='wreck'){
+    if(d.replay&&!d.toBoard){record=null;return archive();}
+    return board(!!d.tour);
+  }
   if(d.kind==='reply'){
     if(!d.replay){s.dlg=null;s.ending=d.end;persist();}
     ending(d.end,!!d.replay);return;
@@ -305,7 +328,6 @@ function finishScene(){
   if(d.replay){record=null;if(d.kind==='thread')caseView(d.who);else if(d.kind==='talk')cafe();else archive(logPage);return;}
   s.dlg=null;
   if(d.kind==='opening'){persist();brief(INTRO);return;}
-  if(d.kind==='wreck'){s.intro=false;persist();hub(0);toast('登舰成功　·　航线图和整备机库已开放');return;}
   if(d.kind==='pre'){
     s.ready=true;persist();brief(d.i);return;
   }
@@ -395,17 +417,21 @@ function storyArt(g,t){
       for(let n=0;n<98;n++)box(g,'#ffb46f',320+cos(tau*n/98)*92*r,137+sin(tau*n/98)*92*r,2,1);
     }g.globalAlpha=1;twinkle(g,320,137,5);return;
   }
-  if(d.kind==='reply')weather(g,[0,3,6,6,5,4,1,2,0,3,1,6,6][d.end],t,false,t*1.5);
+  if(d.kind==='meet')meetingArt(g,d.who,t);
+  else if(d.kind==='reply')weather(g,[0,3,6,6,5,4,1,2,0,3,1,6,6][d.end],t,false,t*1.5);
   else if(side||d.kind==='wreck'&&d.page>=5||[5,7,10,12,13,15,18,20,21,25].includes(i)&&!currentLine.cut)drawRoom(g,t,skiesAt(i),side);
-  else if(i===INTRO&&d.kind==='opening'){weather(g,0,t,true);flypast(g,t,73,66+sin(t*2)*2,.65);}
+  else if(i===INTRO&&d.kind==='opening'){
+    if(d.page<17)drawRoom(g,t,0,true);
+    else{weather(g,0,t,true);rainVeil(g,t);}
+  }
   else routeWeather(g,i,t,t*4);
   if(!currentLine.cut){
     actor(g,0,157,t,1,id===0,leftFace,1.06,279);
-    if((d.kind!=='opening'||d.page>=10)&&!(d.kind==='post'&&d.i===FINAL&&id===-2))actor(g,partner,482,t,-1,id===partner,rightFace,1.06,279);
+    if((d.kind!=='opening'||d.page>=18)&&!(d.kind==='post'&&d.i===FINAL&&id===-2))actor(g,partner,482,t,-1,id===partner,rightFace,1.06,279);
   }
   if(!hiddenUI){
     box(g,grad(g,0,181,0,264,'#0d0f2600','#0d0f2699'),-160,181,960,140);
-    if(currentLine.options&&!d.replay)box(g,'#08082677',-160,-96,960,552);
+    if(currentLine.options&&(!d.replay||d.kind==='meet'))box(g,'#08082677',-160,-96,960,552);
   }
 }
 function strip(name,ico,back='hub',extras=''){
@@ -765,7 +791,7 @@ function archive(page=logPage){
   const which=page*10;
   const tabs=chartsOpen(page,'log'),complete=s.passed===STAGES&&!s.last?.first&&s.dlg?.kind!=='post',show=complete||book.ends.length&&shelf>=0;
   toScene('archive',`${strip('航行档案','book','title',`${complete?'<span>结局　<b>'+book.ends.length+' / '+endNames.length+'</b></span>':''}<span>本区邮戳　<b>${stampsHere(page)}</b></span>`)}
-   <div class="records panel"><div class="log-tabs">${tabs}${btn('watch:opening:'+INTRO,'序章','','btn',s.intro)}${btn('watch:wreck:'+INTRO,'登舰','','btn',s.intro)}</div>
+   <div class="records panel"><div class="log-tabs">${tabs}${btn('movie','片头')}${btn('watch:opening:'+INTRO,'序章','','btn',s.intro)}${btn('tour','登舰','','btn',s.intro)}</div>
    ${charts.slice(which,which+10).map((row,j)=>{const i=which+j;
     return `<div class="replay"><b>${pad(i+1)}</b><span>${i<s.passed||i===s.passed&&s.ready?row[1]:'——'}</span>${s.stamps[i]?btn('mail:'+i,'','mail','mail-icon',false,'阅读邮袋里的信'):''}
     ${btn('watch:pre:'+i,'出发','','btn',i>=s.passed&&!(i===s.passed&&s.ready))}
@@ -808,6 +834,7 @@ function back(){
   }
   if(scene==='fight')return pause();
   if(scene==='story')return menu();
+  if(scene==='board')return tour?archive():title();
   if(scene==='ending')return exitEnding(false);
   if(scene==='result'){if(!sim&&s.last)return continueAfter();return sim?training(chapter):chapter>INTRO?caseView(chapter-INTRO):hub();}
   if(scene==='brief'&&chapter===INTRO)return title();
@@ -826,6 +853,17 @@ function act(action){
   const [cmd,par,value]=action.split(':'),i=Number(par),v=Number(value),focus=navList().indexOf(navButton);
   if(!['next','gun','dash','boost','sound','history'].includes(cmd))sfx(['cancel','close','return','title','back'].includes(cmd)?'back':'yes');
   switch(cmd){
+    case 'tour':return board(true);
+    case 'meet':return meet(i);
+    case 'rescueLog':return begin({kind:'wreck',i:INTRO,page:0,toBoard:true,tour},true);
+    case 'boardEnd':return [1,2,3].every(id=>s.night[id]!=null)?leaveBoard():ask('跳过登舰谈话，直接出发吗？之后仍可从航行档案的「登舰」中回看。','sail','跳过');
+    case 'sail':return leaveBoard();
+    case 'movie':return film(0,true);
+    case 'cut':return finishFilm();
+    case 'holdReel':return holdReel();
+    case 'reelBack':return seekReel(reel.index-1);
+    case 'reelNext':return seekReel(reel.index+1);
+    case 'seek':return seekReel(i);
     case 'new':return savegame?ask('开始新的旅程会覆盖本次航程的主线和整备进度。已收集的结局和模拟最高分会保留。','start','重新开始'):act('start');
     case 'start':
       if(legacy)return overlay('legacy','<h2>旧版航行记录</h2><p>可继承初版自动档的等级、能力、信用点、改装与武器。新故事从序章开始，初版档案独立保留。</p><div class="flex">'+btn('startClean','从零开始','star')+btn('inherit','继承养成','play','btn gold')+'</div>');
@@ -932,6 +970,13 @@ function keyboard(e){
   audioBus.unlock();
   if(scene==='story'&&!modal&&(hiddenUI||k==='KeyV'))return toggleUI();
   if(k==='KeyM')return toggleSound();
+  if(scene==='film'){
+    if(k==='KeyS'||k==='Escape')return finishFilm();
+    if(k==='ArrowRight')return seekReel(reel.index+1);
+    if(k==='ArrowLeft')return seekReel(reel.index-1);
+    if(['Space','Enter','KeyP'].includes(k))return holdReel();
+    return;
+  }
   if(k==='Escape'||(k==='KeyP'&&scene==='fight')){back();return;}
   if(scene==='fight'&&!modal){
     keys.add(k);if(sortie.done)return;
@@ -949,7 +994,7 @@ function keyboard(e){
     if(k==='KeyH')return historyView();
     if(k==='KeyA')return act('autoRead');
     if(k==='KeyS')return act('skip');
-    if(!currentLine.options||record.replay){
+    if(!currentLine.options||record.replay&&record.kind!=='meet'){
       if(k==='Enter'||k==='Space'||k==='ArrowRight')nextLine();
       return;
     }
@@ -1003,11 +1048,14 @@ for(let ev of ['pointerup','pointercancel','lostpointercapture'])game.addEventLi
 });
 addEventListener('blur',()=>{keys.clear();if(sortie&&!modal)pause();});
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&sortie&&!modal)pause();audioBus.sleep(document.hidden);
+  if(document.hidden&&sortie&&!modal)pause();
+  if(document.hidden&&reel&&!reel.paused)holdReel();audioBus.sleep(document.hidden);
 });
 function draw(dt){
   if(!modal)time+=dt;
   switch(scene){
+    case 'film':project(ctx,dt);break;
+    case 'board':paintBoard(ctx,time);break;
     case 'title':titleArt(ctx,time);break;
     case 'story':storyArt(ctx,time);updateLine();break;
     case 'hub':worldMap(ctx,time);break;

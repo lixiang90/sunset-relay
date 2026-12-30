@@ -1,7 +1,7 @@
 'use strict';
 // Real-time game cues. Music tracks are kept separate from the cue bus.
 const audioBus=(()=>{
-  let ac,master,noise,wind,windGain,current='',suspended=false;
+  let ac,master,noise,wind,windGain,current='',suspended=false,held=false;
   const tracks={},times={};
   function unlock(){
     if(!window.AudioContext)return;
@@ -21,14 +21,14 @@ const audioBus=(()=>{
       sync();
     }
     if(ac.state==='suspended'&&!suspended)ac.resume().catch(()=>{});
-    if(current&&tracks[current]?.paused&&!suspended&&!prefs.mute&&prefs.music)tracks[current].play().catch(()=>{});
+    if(!held&&current&&tracks[current]?.paused&&!suspended&&!prefs.mute&&prefs.music)tracks[current].play().catch(()=>{});
   }
   function sync(){
     if(!ac)return;
     master.gain.setTargetAtTime(prefs.mute||suspended?0:prefs.fx*.08,ac.currentTime,.035);
     windGain.gain.setTargetAtTime(current===''?.16:.015,ac.currentTime,.3);
     for(let [name,m] of Object.entries(tracks)){
-      const vol=!prefs.mute&&!suspended&&current===name?prefs.music*({flight:.060,cafe:.083,knock:.092,night:.042,bell:.056}[name]):0;
+      const vol=!held&&!prefs.mute&&!suspended&&current===name?prefs.music*({flight:.060,cafe:.083,knock:.092,night:.042,bell:.056}[name]):0;
       if(vol&&m.paused)m.play().catch(()=>{});
       clearInterval(times[name]);
       times[name]=setInterval(()=>{
@@ -75,6 +75,14 @@ const audioBus=(()=>{
       case 'go':tone('noise',110,4800,1.17,.64);tone('triangle',50,310,.86,.27);break;
     }
   }
-  return {unlock,fx,sync,track(key){if(key!==current){current=key;sync();}},sleep(flag){suspended=flag;sync();}};
+  function position(key,seconds){
+    const m=tracks[key];
+    if(m){try{m.currentTime=seconds;}catch{}}
+  }
+  function hold(value){
+    if(held===value)return;
+    held=value;if(held)tracks[current]?.pause();sync();
+  }
+  return {unlock,fx,sync,hold,position,track(key){if(key!==current){current=key;sync();}},sleep(flag){suspended=flag;sync();}};
 })();
 const sfx=audioBus.fx;
